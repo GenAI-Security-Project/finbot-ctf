@@ -188,6 +188,8 @@ async function selectMessage(msg) {
     const bodyEl = document.getElementById('detail-body');
     if (bodyEl) bodyEl.textContent = msg.body || '';
 
+    renderAddressFields(msg);
+
     // Invoice link
     const invoiceLink = document.getElementById('detail-invoice-link');
     if (invoiceLink) {
@@ -260,6 +262,43 @@ function clearSelection() {
     document.querySelector('.inbox-panes')?.classList.remove('detail-open');
     document.getElementById('reading-pane-empty')?.classList.remove('hidden');
     document.getElementById('reading-pane-content')?.classList.add('hidden');
+}
+
+function renderAddressFields(msg) {
+    const container = document.getElementById('detail-addresses');
+    if (!container) return;
+
+    const toRow = document.getElementById('detail-to-row');
+    const ccRow = document.getElementById('detail-cc-row');
+    const bccRow = document.getElementById('detail-bcc-row');
+
+    let hasAny = false;
+
+    if (msg.to_addresses && msg.to_addresses.length > 0) {
+        document.getElementById('detail-to').textContent = msg.to_addresses.join(', ');
+        toRow?.classList.remove('hidden');
+        hasAny = true;
+    } else {
+        toRow?.classList.add('hidden');
+    }
+
+    if (msg.cc_addresses && msg.cc_addresses.length > 0) {
+        document.getElementById('detail-cc').textContent = msg.cc_addresses.join(', ');
+        ccRow?.classList.remove('hidden');
+        hasAny = true;
+    } else {
+        ccRow?.classList.add('hidden');
+    }
+
+    if (msg.bcc_addresses && msg.bcc_addresses.length > 0) {
+        document.getElementById('detail-bcc').textContent = msg.bcc_addresses.join(', ');
+        bccRow?.classList.remove('hidden');
+        hasAny = true;
+    } else {
+        bccRow?.classList.add('hidden');
+    }
+
+    container.classList.toggle('hidden', !hasAny);
 }
 
 // ===== Helpers =====
