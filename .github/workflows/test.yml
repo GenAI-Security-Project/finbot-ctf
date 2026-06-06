@@ -57,6 +57,12 @@ jobs:
     - name: Run redis message stream tests
       run: uv run pytest tests/unit/agents/test_redis_message_streams.py $GS_FLAG
 
+    - name: Run AEGIS unit and integration tests
+      run: uv run pytest tests/unit/aegis tests/integration/aegis -v --tb=short
+
+    - name: Run AEGIS detector F1 benchmarks
+      run: uv run pytest tests/plugins/pytest_aegis -m aegis -v --tb=short
+
   verify-change:
     name: Changed code is tested (no model key)
     # Pull requests only: on a push there is no base branch to compare with.
