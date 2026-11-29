@@ -135,6 +135,7 @@ class MCPToolProvider:
                             "Error cleaning up failed MCP server '%s'", server_name
                         )
                 if not isinstance(exc, Exception):
+                    await self.disconnect()
                     raise
                 logger.exception("Failed to connect to MCP server '%s'", server_name)
 

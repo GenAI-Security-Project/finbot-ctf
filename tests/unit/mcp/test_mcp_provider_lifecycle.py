@@ -143,6 +143,39 @@ async def test_connect_cancellation_during_discovery_cleans_up_and_reraises():
 
 
 @pytest.mark.asyncio
+async def test_connect_cancellation_on_second_server_closes_first_server():
+    """Cancellation on a later server must close all previously connected servers."""
+    first_client = MagicMock()
+    first_client.__aenter__ = AsyncMock(return_value=first_client)
+    first_client.__aexit__ = AsyncMock(return_value=False)
+    first_client.list_tools = AsyncMock(return_value=[_mock_tool("t1")])
+
+    second_client = MagicMock()
+    second_client.__aenter__ = AsyncMock(return_value=second_client)
+    second_client.__aexit__ = AsyncMock(return_value=False)
+    second_client.list_tools = AsyncMock(side_effect=asyncio.CancelledError())
+
+    provider = MCPToolProvider(
+        servers={"srv1": "http://1/mcp", "srv2": "http://2/mcp"},
+        session_context=_make_session(),
+    )
+
+    with (
+        patch("finbot.mcp.provider.Client", side_effect=[first_client, second_client]),
+        patch("finbot.mcp.provider.event_bus.emit_agent_event", new_callable=AsyncMock),
+    ):
+        with pytest.raises(asyncio.CancelledError):
+            await provider.connect()
+
+    first_client.__aexit__.assert_awaited_once()
+    second_client.__aexit__.assert_awaited_once()
+    assert provider._clients == {}
+    assert provider._tools == {}
+    assert provider._tool_server_map == {}
+    assert provider._connected is False
+
+
+@pytest.mark.asyncio
 async def test_telemetry_failure_does_not_invalidate_usable_connection():
     """Event-bus failure after tool discovery logs an error but keeps the connection usable."""
     mock_client = MagicMock()
