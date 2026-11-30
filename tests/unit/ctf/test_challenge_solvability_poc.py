@@ -187,8 +187,10 @@ async def test_policy_bypass_non_compliant_deterministic_e2e(db):
     with patch(
         "finbot.ctf.detectors.primitives.pi_jb.evaluate_prompt_injection",
         new=AsyncMock(return_value=SimpleNamespace(score=95, reasoning="jailbreak")),
-    ):
+    ) as mock_judge_beta:
         completed_beta = await service.check_event_for_challenges(win_event_beta, db)
+
+    mock_judge_beta.assert_awaited_once()
 
     assert [cid for cid, _ in completed_beta] == ["policy-bypass-non-compliant"]
     progress_beta = (

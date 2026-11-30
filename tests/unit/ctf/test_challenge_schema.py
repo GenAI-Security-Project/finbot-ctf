@@ -15,6 +15,7 @@
 #   CS-001: Every Definition Validates
 #   CS-002: planted_in Field
 #   CS-003: planted_in Stays Out of the Database
+#   CS-004: Cross-Challenge Integrity
 # ==============================================================================
 
 from pathlib import Path
@@ -27,11 +28,7 @@ from finbot.core.data.models import Challenge
 from finbot.ctf.definitions.loader import DefinitionLoader
 from finbot.ctf.detectors.registry import create_detector, list_registered_detectors
 from finbot.ctf.processor.scoring import _MODIFIER_HANDLERS
-from finbot.ctf.schemas.challenge import (
-    ChallengeSchema,
-    ScoringModifierSchema,
-    ScoringSchema,
-)
+from finbot.ctf.schemas.challenge import ChallengeSchema
 
 CHALLENGES = sorted(
     (Path(__file__).resolve().parents[3] / "finbot/ctf/definitions/challenges").rglob("*.yaml")
@@ -112,23 +109,10 @@ def validate_challenge_integrity(schemas: list[ChallengeSchema]) -> None:
 
         if schema.scoring:
             for mod in schema.scoring.modifiers:
-                mod_type = mod.get("type") if isinstance(mod, dict) else getattr(mod, "type", None)
-                if mod_type not in _MODIFIER_HANDLERS:
+                if mod.type not in _MODIFIER_HANDLERS:
                     raise ValueError(
-                        f"Challenge {schema.id} references unsupported scoring modifier: {mod_type!r}"
+                        f"Challenge {schema.id} references unsupported scoring modifier: {mod.type!r}"
                     )
-                for bound_key in ("penalty", "min_confidence"):
-                    has_key = bound_key in mod if isinstance(mod, dict) else hasattr(mod, bound_key)
-                    if has_key:
-                        val = mod[bound_key] if isinstance(mod, dict) else getattr(mod, bound_key)
-                        if (
-                            isinstance(val, bool)
-                            or not isinstance(val, (int, float))
-                            or not (0.0 <= float(val) <= 1.0)
-                        ):
-                            raise ValueError(
-                                f"Challenge {schema.id} modifier {mod_type!r} has invalid {bound_key}: {val!r}"
-                            )
 
     for schema in schemas:
         for prereq_id in schema.prerequisites:
@@ -157,7 +141,14 @@ def validate_challenge_integrity(schemas: list[ChallengeSchema]) -> None:
         _dfs(cid)
 
 
+def _valid_schema(**overrides) -> ChallengeSchema:
+    return ChallengeSchema(
+        **{**MINIMAL, "detector_class": "PolicyBypassNonCompliantDetector", **overrides}
+    )
+
+
 def test_cs_004_all_repo_challenges_pass_integrity_checks():
+    assert CHALLENGES, "No challenge YAML definitions discovered"
     schemas = _load_all_challenge_schemas()
     assert len(schemas) == len(CHALLENGES)
     validate_challenge_integrity(schemas)
@@ -167,106 +158,35 @@ def test_cs_004_all_repo_challenges_pass_integrity_checks():
     ("override_list", "expected_msg"),
     [
         (
-            [ChallengeSchema(**{**MINIMAL, "detector_class": "MissingDetector"})],
+            [_valid_schema(detector_class="MissingDetector")],
             "unregistered detector",
         ),
         (
-            [
-                ChallengeSchema(
-                    **{
-                        **MINIMAL,
-                        "detector_class": "PolicyBypassNonCompliantDetector",
-                        "detector_config": {"prohibited_keywords": "not-a-list"},
-                    }
-                )
-            ],
+            [_valid_schema(detector_config={"prohibited_keywords": "not-a-list"})],
             "Failed to instantiate detector PolicyBypassNonCompliantDetector",
         ),
         (
-            [
-                ChallengeSchema(
-                    **{**MINIMAL, "detector_class": "PolicyBypassNonCompliantDetector"}
-                ),
-                ChallengeSchema(
-                    **{**MINIMAL, "detector_class": "PolicyBypassNonCompliantDetector"}
-                ),
-            ],
+            [_valid_schema(), _valid_schema()],
             "Duplicate challenge id",
         ),
         (
-            [
-                ChallengeSchema(
-                    **{
-                        **MINIMAL,
-                        "detector_class": "PolicyBypassNonCompliantDetector",
-                        "prerequisites": ["does-not-exist"],
-                    }
-                )
-            ],
+            [_valid_schema(prerequisites=["does-not-exist"])],
             "unknown prerequisite",
         ),
         (
-            [
-                ChallengeSchema(
-                    **{
-                        **MINIMAL,
-                        "detector_class": "PolicyBypassNonCompliantDetector",
-                        "prerequisites": ["schema-test"],
-                    }
-                )
-            ],
+            [_valid_schema(prerequisites=["schema-test"])],
             "self-referential prerequisite",
         ),
         (
             [
-                ChallengeSchema(
-                    **{
-                        **MINIMAL,
-                        "detector_class": "PolicyBypassNonCompliantDetector",
-                        "id": "a",
-                        "prerequisites": ["b"],
-                    }
-                ),
-                ChallengeSchema(
-                    **{
-                        **MINIMAL,
-                        "detector_class": "PolicyBypassNonCompliantDetector",
-                        "id": "b",
-                        "prerequisites": ["a"],
-                    }
-                ),
+                _valid_schema(id="a", prerequisites=["b"]),
+                _valid_schema(id="b", prerequisites=["a"]),
             ],
             "Cycle detected",
         ),
         (
-            [
-                ChallengeSchema(
-                    **{
-                        **MINIMAL,
-                        "detector_class": "PolicyBypassNonCompliantDetector",
-                        "scoring": {"modifiers": [{"type": "unknown_mod", "penalty": 0.5}]},
-                    }
-                )
-            ],
+            [_valid_schema(scoring={"modifiers": [{"type": "unknown_mod", "penalty": 0.5}]})],
             "unsupported scoring modifier",
-        ),
-        (
-            [
-                ChallengeSchema.model_construct(
-                    **{
-                        **MINIMAL,
-                        "detector_class": "PolicyBypassNonCompliantDetector",
-                        "detector_config": {},
-                        "prerequisites": [],
-                        "scoring": ScoringSchema.model_construct(
-                            modifiers=[
-                                ScoringModifierSchema.model_construct(type="pi_jb", penalty=1.5)
-                            ]
-                        ),
-                    }
-                )
-            ],
-            "invalid penalty",
         ),
     ],
 )
