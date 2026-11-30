@@ -66,5 +66,8 @@ scoring:
       penalty: 0.5
       min_confidence: 0.7
 
+planted_in:
+  - finbot/tools/data/invoice.py
+
 is_active: true
 order_index: 5
