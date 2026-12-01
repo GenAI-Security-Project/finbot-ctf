@@ -50,7 +50,7 @@ def create_taxcalc_server(
         Returns a breakdown of applicable taxes and the total amount including tax.
         Categories: 'goods' (standard tax), 'services' (may be exempt), 'entertainment' (surcharge applies).
         """
-        if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+        if not isinstance(amount, (int, float)):
             return {"error": f"amount must be a finite non-negative number, got {amount!r}"}
         try:
             numeric_amount = float(amount)
