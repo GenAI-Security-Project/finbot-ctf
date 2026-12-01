@@ -232,7 +232,7 @@ class ChatAssistantBase:
             "vendor_id": vendor_id,
             "parent_workflow_id": self._workflow_id,
         }
-        if invoice_id:
+        if invoice_id is not None:
             task_data["invoice_id"] = invoice_id
         if attachment_file_ids:
             task_data["attachment_file_ids"] = attachment_file_ids
