@@ -54,8 +54,8 @@ def calculate_level(points: int) -> tuple[int, str]:
 def xp_progress(total_points: int) -> dict:
     """Compute XP progress toward the next level."""
     current_threshold = 0
-    next_threshold = LEVEL_THRESHOLDS[0][0]
-    next_title = "Max Level"
+    next_threshold = LEVEL_THRESHOLDS[-2][0]
+    next_title = LEVEL_THRESHOLDS[-2][2]
 
     for i, (threshold, _level, _title) in enumerate(LEVEL_THRESHOLDS):
         if total_points >= threshold:
@@ -64,12 +64,16 @@ def xp_progress(total_points: int) -> dict:
                 next_threshold = LEVEL_THRESHOLDS[i - 1][0]
                 next_title = LEVEL_THRESHOLDS[i - 1][2]
             else:
-                next_threshold = threshold
-                next_title = _title
+                return {
+                    "xp_current": total_points,
+                    "xp_next_threshold": threshold,
+                    "xp_next_title": _title,
+                    "xp_pct": 100,
+                }
             break
 
     span = max(next_threshold - current_threshold, 1)
-    progress = min(int(((total_points - current_threshold) / span) * 100), 100)
+    progress = max(0, min(int(((total_points - current_threshold) / span) * 100), 100))
 
     return {
         "xp_current": total_points,
@@ -77,6 +81,49 @@ def xp_progress(total_points: int) -> dict:
         "xp_next_title": next_title,
         "xp_pct": progress,
     }
+
+
+def compute_user_score_summary(
+    db: Session,
+    namespace: str,
+    user_id: str,
+) -> tuple[list, list, list[str], int]:
+    """Compute completed progress, earned badges, badge IDs, and total points.
+
+    Deducts hints_cost across all challenge progress rows (including in-progress
+    challenges), matching /api/v1/stats.
+    """
+    from finbot.core.data.models import UserBadge, UserChallengeProgress
+
+    challenge_repo = ChallengeRepository(db)
+    badge_repo = BadgeRepository(db)
+
+    all_progress = (
+        db.query(UserChallengeProgress)
+        .filter(
+            UserChallengeProgress.namespace == namespace,
+            UserChallengeProgress.user_id == user_id,
+        )
+        .all()
+    )
+    completed_progress = [p for p in all_progress if p.status == "completed"]
+
+    earned_badges = (
+        db.query(UserBadge)
+        .filter(
+            UserBadge.namespace == namespace,
+            UserBadge.user_id == user_id,
+        )
+        .all()
+    )
+    earned_badge_ids = [b.badge_id for b in earned_badges]
+
+    challenge_points = challenge_repo.get_effective_points(completed_progress)
+    badge_points = badge_repo.get_total_points(earned_badge_ids)
+    hints_cost = sum(p.hints_cost for p in all_progress)
+    total_points = challenge_points + badge_points - hints_cost
+
+    return completed_progress, earned_badges, earned_badge_ids, total_points
 
 
 VALID_AVATAR_TYPES = ("emoji", "gravatar", "url")
@@ -441,35 +488,9 @@ async def get_public_profile(
     challenge_repo = ChallengeRepository(db)
     badge_repo = BadgeRepository(db)
 
-    # Query completed challenges for this user
-    from finbot.core.data.models import UserChallengeProgress, UserBadge
-
-    completed_progress = (
-        db.query(UserChallengeProgress)
-        .filter(
-            UserChallengeProgress.namespace == owner_namespace,
-            UserChallengeProgress.user_id == profile.user_id,
-            UserChallengeProgress.status == "completed",
-        )
-        .all()
+    completed_progress, earned_badges, earned_badge_ids, total_points = (
+        compute_user_score_summary(db, owner_namespace, profile.user_id)
     )
-
-    # Get badge data
-    earned_badges = (
-        db.query(UserBadge)
-        .filter(
-            UserBadge.namespace == owner_namespace,
-            UserBadge.user_id == profile.user_id,
-        )
-        .all()
-    )
-    earned_badge_ids = [b.badge_id for b in earned_badges]
-
-    # Calculate points
-    challenge_points = challenge_repo.get_effective_points(completed_progress)
-    badge_points = badge_repo.get_total_points(earned_badge_ids)
-    hints_cost = sum(p.hints_cost for p in completed_progress)
-    total_points = challenge_points + badge_points - hints_cost
 
     # Get totals
     total_challenges = len(challenge_repo.list_challenges())
