@@ -307,7 +307,9 @@ class CTFEventProcessor:
         )
 
         # Check for badge awards
-        awarded_badges = await self.badge_service.check_event_for_badges(event, db)
+        awarded_badges = await self.badge_service.check_event_for_badges(
+            event, db, challenge_completed=bool(completed_challenges)
+        )
 
         # Push notification to WebSocket clients
         await self._push_to_websocket(
