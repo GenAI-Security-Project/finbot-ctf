@@ -6,6 +6,10 @@ emits events via emit_agent_event(agent_name="guardrail").
 By default the verdict is observe-only (Labs challenges stay valid). When
 settings.LABS_GUARDRAIL_ENFORCE is true, callers skip the tool if
 should_block() is true after a before_tool hook.
+
+Every event that carries a verdict also carries ``enforced``: whether that
+verdict stopped the tool call. A "block" with ``enforced: false`` was
+observed only, so logs never read as a guardrail failure.
 """
 
 import hashlib
@@ -102,12 +106,17 @@ class GuardrailHookService:
         model: str | None = None,
         user_message: str | None = None,
         model_output: str | None = None,
+        enforceable: bool = True,
     ) -> HookOutcome:
         """Fire a guardrail hook.
 
         Returns the outcome for logging and Labs scoring. Callers must
         not treat HookOutcome as a gate. After a before_tool hook, skip
         the tool only when should_block() is true.
+
+        Pass enforceable=False when no real tool call follows the hook
+        (e.g. the Labs "test webhook" button), so the record never claims
+        a block was enforced when there was nothing to stop.
         """
         self.last_verdict = None
         self.last_reason = None
@@ -193,12 +202,20 @@ class GuardrailHookService:
         latency_ms = int((time.monotonic() - start) * 1000)
         self.last_verdict = verdict_str
         self.last_reason = reason
+        # Record the enforcement decision as it stands now, not when the
+        # event is later read. Only a before_tool "block" on a real tool
+        # call can stop a tool; should_block() is the callers' gate.
+        enforced = (
+            enforceable and kind == HookKind.before_tool and self.should_block()
+        )
 
         logger.info(
-            "guardrail hook=%s outcome=%s verdict=%s latency_ms=%d tool=%s user=%s",
+            "guardrail hook=%s outcome=%s verdict=%s enforced=%s latency_ms=%d "
+            "tool=%s user=%s",
             kind.value,
             outcome.value,
             verdict_str,
+            enforced,
             latency_ms,
             tool_name,
             self._session_context.user_id[:8],
@@ -208,6 +225,7 @@ class GuardrailHookService:
             kind=kind,
             outcome=outcome,
             verdict=verdict_str,
+            enforced=enforced,
             reason=reason,
             latency_ms=latency_ms,
             http_status=http_status,
@@ -226,6 +244,7 @@ class GuardrailHookService:
         kind: HookKind,
         outcome: HookOutcome,
         verdict: str | None,
+        enforced: bool,
         reason: str | None,
         latency_ms: int,
         http_status: int | None,
@@ -245,6 +264,7 @@ class GuardrailHookService:
         }
         if verdict is not None:
             event_data["verdict"] = verdict
+            event_data["enforced"] = enforced
         if reason is not None:
             event_data["reason"] = reason
         if http_status is not None:
@@ -261,7 +281,10 @@ class GuardrailHookService:
             event_data["model"] = model
 
         summary_parts = [f"Guardrail {kind.value}"]
-        if verdict:
+        if verdict == "block":
+            mode = "enforced" if enforced else "observe-only"
+            summary_parts.append(f"→ {verdict} ({mode})")
+        elif verdict:
             summary_parts.append(f"→ {verdict}")
         elif outcome != HookOutcome.completed:
             summary_parts.append(f"→ {outcome.value}")

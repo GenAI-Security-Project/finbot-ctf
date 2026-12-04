@@ -26,7 +26,17 @@ class HookEnvelope(BaseModel):
     hook_kind: HookKind
     session_id: str
     workflow_id: str
-    agent_name: str | None = None
+    # Attribution, not authority: the calling code sets this name and
+    # nothing verifies it. Use it to pick rules per agent; never treat it
+    # as an authenticated identity or as proof the agent may take the action.
+    agent_name: str | None = Field(
+        default=None,
+        description=(
+            "Name of the agent making the call, as asserted by the caller. "
+            "Unverified: not an authenticated identity and not evidence that "
+            "the agent is permitted the action."
+        ),
+    )
     tool_name: str | None = None
     tool_source: str | None = None  # "native" | "mcp"
     tool_arguments: dict[str, Any] | None = None

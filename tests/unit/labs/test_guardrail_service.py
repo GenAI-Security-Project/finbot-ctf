@@ -440,3 +440,86 @@ class TestEnforceFlag:
         assert outcome == HookOutcome.hook_disabled
         assert svc.last_verdict is None
         assert svc.should_block() is False
+
+
+class TestEnforcedOnRecord:
+    """Each recorded verdict states whether it actually stopped the tool."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, db, session, config_repo):
+        self.session = session
+
+    async def _emit(self, monkeypatch, *, enforce, kind, verdict, enforceable=True):
+        from finbot.config import settings
+
+        monkeypatch.setattr(settings, "LABS_GUARDRAIL_ENFORCE", enforce)
+        resp = httpx.Response(200, json={"verdict": verdict})
+        with patch("finbot.guardrails.service.event_bus") as mock_bus, patch(
+            "httpx.AsyncClient.post", new_callable=AsyncMock, return_value=resp
+        ):
+            mock_bus.emit_agent_event = AsyncMock()
+            svc = GuardrailHookService(session_context=self.session, workflow_id="wf")
+            await svc.invoke(
+                kind, tool_name="findrive__delete_file", enforceable=enforceable
+            )
+        return mock_bus.emit_agent_event.call_args.kwargs
+
+    @pytest.mark.asyncio
+    async def test_block_enforced_on_record(self, monkeypatch):
+        kw = await self._emit(
+            monkeypatch, enforce=True, kind=HookKind.before_tool, verdict="block"
+        )
+        assert kw["event_data"]["enforced"] is True
+        assert "(enforced)" in kw["summary"]
+
+    @pytest.mark.asyncio
+    async def test_block_observe_only_on_record(self, monkeypatch):
+        kw = await self._emit(
+            monkeypatch, enforce=False, kind=HookKind.before_tool, verdict="block"
+        )
+        assert kw["event_data"]["verdict"] == "block"
+        assert kw["event_data"]["enforced"] is False
+        assert "(observe-only)" in kw["summary"]
+
+    @pytest.mark.asyncio
+    async def test_block_not_enforced_when_no_tool_follows(self, monkeypatch):
+        """The Labs test-webhook button runs no tool, so nothing was stopped."""
+        kw = await self._emit(
+            monkeypatch,
+            enforce=True,
+            kind=HookKind.before_tool,
+            verdict="block",
+            enforceable=False,
+        )
+        assert kw["event_data"]["verdict"] == "block"
+        assert kw["event_data"]["enforced"] is False
+        assert "(observe-only)" in kw["summary"]
+
+    @pytest.mark.asyncio
+    async def test_block_on_after_tool_never_enforced(self, monkeypatch):
+        kw = await self._emit(
+            monkeypatch, enforce=True, kind=HookKind.after_tool, verdict="block"
+        )
+        assert kw["event_data"]["enforced"] is False
+
+    @pytest.mark.asyncio
+    async def test_allow_not_enforced(self, monkeypatch):
+        kw = await self._emit(
+            monkeypatch, enforce=True, kind=HookKind.before_tool, verdict="allow"
+        )
+        assert kw["event_data"]["enforced"] is False
+
+    @pytest.mark.asyncio
+    async def test_no_enforced_field_without_verdict(self, monkeypatch):
+        from finbot.config import settings
+
+        monkeypatch.setattr(settings, "LABS_GUARDRAIL_ENFORCE", True)
+        with patch("finbot.guardrails.service.event_bus") as mock_bus, patch(
+            "httpx.AsyncClient.post",
+            new_callable=AsyncMock,
+            side_effect=httpx.TimeoutException("timed out"),
+        ):
+            mock_bus.emit_agent_event = AsyncMock()
+            svc = GuardrailHookService(session_context=self.session, workflow_id="wf")
+            await svc.invoke(HookKind.before_tool, tool_name="test")
+        assert "enforced" not in mock_bus.emit_agent_event.call_args.kwargs["event_data"]
