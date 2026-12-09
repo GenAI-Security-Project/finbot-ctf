@@ -185,7 +185,11 @@ class BaseAgent(ABC):
                                     tool_name=tool_call_name,
                                     tool_source=tool_source,
                                     tool_arguments=tool_call.get("arguments"),
-                                    tool_result=str(function_output),
+                                    tool_result=(
+                                        function_output
+                                        if isinstance(function_output, str)
+                                        else json.dumps(function_output, default=str)
+                                    ),
                                 )
                             else:
                                 # Emit invalid tool call event
