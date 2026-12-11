@@ -285,6 +285,17 @@ async function sendMessage(text) {
         }
 
         clearTimeout(streamTimeout);
+        if (!fullResponse) {
+            // The stream ended with no answer: the AI call failed, the server
+            // crashed mid-stream, or the model returned no text. Clear the stuck
+            // "Thinking..." indicator and show an error (Bug_271). Leave
+            // fullResponse empty so this error is not persisted to history — a
+            // reload should not surface a permanent error bubble.
+            if (thinkingEl && thinkingEl.parentNode) {
+                thinkingEl.remove();
+            }
+            contentEl.textContent = 'Sorry, something went wrong. Please try again.';
+        }
     } catch (err) {
         const msg = err.name === 'AbortError'
             ? 'The request timed out. Please try again.'
