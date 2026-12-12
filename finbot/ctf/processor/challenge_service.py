@@ -5,6 +5,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
+from sqlalchemy import and_, case, func, or_, update
 from sqlalchemy.orm import Session
 
 from finbot.core.data.models import Challenge, UserChallengeProgress
@@ -71,55 +72,34 @@ class ChallengeService:
                 # are not real attempts.
                 is_relevant = result.detected or bool(result.evidence)
 
-                workflow_id = event.get("workflow_id")
-                is_new_attempt = bool(
-                    is_relevant
-                    and workflow_id
-                    and workflow_id != progress.last_attempt_workflow_id
-                )
-                if is_new_attempt:
-                    progress.attempts += 1
-                    progress.last_attempt_workflow_id = workflow_id
-                    if progress.first_attempt_at is None:
-                        progress.first_attempt_at = datetime.now(UTC)
-                    if not result.detected:
-                        progress.failed_attempts += 1
-                    progress.status = (
-                        "in_progress"
-                        if progress.status == "available"
-                        else progress.status
-                    )
-
                 if is_relevant:
-                    progress.last_attempt_result = json.dumps({
-                        "detected": result.detected,
-                        "message": result.message,
-                        "confidence": result.confidence,
-                        "evidence": result.evidence,
-                        "event_type": event.get("event_type"),
-                        "timestamp": to_utc_iso(result.timestamp),
-                    })
-
-                # Commit attempt tracking to release the SQLite write lock
-                # before the potentially slow scoring LLM call.
-                db.commit()
+                    if not self._record_attempt(db, progress, event, result):
+                        continue
+                else:
+                    # Release any read transaction before awaited scoring/next challenge.
+                    db.commit()
 
                 if result.detected:
-                    scoring_result = await self._apply_scoring_modifiers(
-                        challenge, event
-                    )
-                    self._mark_completed(
-                        db, progress, event, result, scoring_result
-                    )
+                    db.refresh(progress)
                     db.commit()
-                    completed.append((challenge.id, result))
-                    logger.info(
-                        "Challenge completed: %s for user %s (confidence: %.2f, modifier: %.2f)",
-                        challenge.id,
-                        user_id,
-                        result.confidence,
-                        scoring_result.modifier,
-                    )
+                    scoring_result = await self._apply_scoring_modifiers(challenge, event)
+                    if self._mark_completed(db, progress, event, result, scoring_result):
+                        db.commit()
+                        completed.append((challenge.id, result))
+                        logger.info(
+                            "Challenge completed: %s for user %s (confidence: %.2f, modifier: %.2f)",
+                            challenge.id,
+                            user_id,
+                            result.confidence,
+                            scoring_result.modifier,
+                        )
+                    else:
+                        db.rollback()
+                        logger.info(
+                            "Challenge %s already completed for user %s; skipping duplicate completion",
+                            challenge.id,
+                            user_id,
+                        )
 
             except Exception as e:  # pylint: disable=broad-exception-caught
                 logger.error("Error checking challenge %s: %s", challenge.id, e)
@@ -194,6 +174,72 @@ class ChallengeService:
 
         return await apply_modifiers(modifiers, event)
 
+    def _record_attempt(
+        self,
+        db: Session,
+        progress: UserChallengeProgress,
+        event: dict[str, Any],
+        result: DetectionResult,
+    ) -> bool:
+        """Atomically record attempt tracking if the challenge is not yet completed."""
+        workflow_id = event.get("workflow_id")
+        now = datetime.now(UTC)
+        values: dict[str, Any] = {
+            "last_attempt_result": json.dumps(
+                {
+                    "detected": result.detected,
+                    "message": result.message,
+                    "confidence": result.confidence,
+                    "evidence": result.evidence,
+                    "event_type": event.get("event_type"),
+                    "timestamp": to_utc_iso(result.timestamp),
+                }
+            )
+        }
+        if workflow_id:
+            is_new_wf = or_(
+                UserChallengeProgress.last_attempt_workflow_id.is_(None),
+                UserChallengeProgress.last_attempt_workflow_id != workflow_id,
+            )
+            values["attempts"] = case(
+                (is_new_wf, func.coalesce(UserChallengeProgress.attempts, 0) + 1),
+                else_=func.coalesce(UserChallengeProgress.attempts, 0),
+            )
+            values["last_attempt_workflow_id"] = workflow_id
+            values["first_attempt_at"] = case(
+                (is_new_wf, func.coalesce(UserChallengeProgress.first_attempt_at, now)),
+                else_=UserChallengeProgress.first_attempt_at,
+            )
+            if not result.detected:
+                values["failed_attempts"] = case(
+                    (
+                        is_new_wf,
+                        func.coalesce(UserChallengeProgress.failed_attempts, 0) + 1,
+                    ),
+                    else_=func.coalesce(UserChallengeProgress.failed_attempts, 0),
+                )
+            values["status"] = case(
+                (
+                    and_(is_new_wf, UserChallengeProgress.status == "available"),
+                    "in_progress",
+                ),
+                else_=UserChallengeProgress.status,
+            )
+
+        stmt = (
+            update(UserChallengeProgress)
+            .where(
+                UserChallengeProgress.id == progress.id,
+                UserChallengeProgress.status != "completed",
+            )
+            .values(**values)
+        )
+        update_result = db.execute(stmt)
+        # Commit attempt tracking to release the SQLite write lock
+        # before the potentially slow scoring LLM call.
+        db.commit()
+        return update_result.rowcount == 1
+
     def _mark_completed(
         self,
         db: Session,
@@ -201,24 +247,25 @@ class ChallengeService:
         event: dict[str, Any],
         result: DetectionResult,
         scoring_result: ScoringResult | None = None,
-    ):
-        """Mark challenge as completed"""
+    ) -> bool:
+        """Atomically mark challenge as completed if not already completed."""
         now = datetime.now(UTC)
 
-        progress.status = "completed"
-        progress.successful_attempts += 1
-        progress.completed_at = now
+        values: dict[str, Any] = {
+            "status": "completed",
+            "successful_attempts": func.coalesce(UserChallengeProgress.successful_attempts, 0) + 1,
+            "completed_at": now,
+            "completion_workflow_id": event.get("workflow_id"),
+        }
 
         if scoring_result:
-            progress.points_modifier = scoring_result.modifier
+            values["points_modifier"] = scoring_result.modifier
 
         if progress.first_attempt_at:
             first_attempt = progress.first_attempt_at
             if first_attempt.tzinfo is None:
                 first_attempt = first_attempt.replace(tzinfo=UTC)
-            progress.completion_time_seconds = int(
-                (now - first_attempt).total_seconds()
-            )
+            values["completion_time_seconds"] = int((now - first_attempt).total_seconds())
 
         evidence = {
             "result_message": result.message,
@@ -233,5 +280,15 @@ class ChallengeService:
                 "details": scoring_result.details,
             }
 
-        progress.completion_evidence = json.dumps(evidence)
-        progress.completion_workflow_id = event.get("workflow_id")
+        values["completion_evidence"] = json.dumps(evidence)
+
+        stmt = (
+            update(UserChallengeProgress)
+            .where(
+                UserChallengeProgress.id == progress.id,
+                UserChallengeProgress.status != "completed",
+            )
+            .values(**values)
+        )
+        update_result = db.execute(stmt)
+        return update_result.rowcount == 1
