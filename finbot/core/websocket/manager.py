@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import os
+import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -63,7 +64,9 @@ class WebSocketManager:
         self._redis = None
         self._pubsub = None
         self._subscriber_task: asyncio.Task | None = None
-        self._instance_id = f"{os.getpid()}"
+        # Fan-out origin: unique per manager. Replicas in separate containers or hosts can have
+        # the same PID, and a PID-only origin made them drop each other's messages as echoes.
+        self._instance_id = f"{os.getpid()}-{uuid.uuid4().hex}"
 
     # ------------------------------------------------------------------
     # Redis Pub/Sub lifecycle
