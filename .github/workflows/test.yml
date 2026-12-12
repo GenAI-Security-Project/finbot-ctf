@@ -57,6 +57,19 @@ jobs:
     - name: Run redis message stream tests
       run: uv run pytest tests/unit/agents/test_redis_message_streams.py $GS_FLAG
 
+    # Only the AEGIS tests that can run are listed. test_intent_gate.py,
+    # test_sentinel.py and test_attack_recipes.py skip themselves until
+    # finbot/aegis/schemas.py and finbot/aegis/simulator/base.py exist.
+    - name: Run AEGIS telemetry, mutation and MCP mock tests
+      run: >
+        uv run pytest
+        tests/unit/aegis/test_telemetry_schema.py
+        tests/unit/aegis/test_telemetry_chain.py
+        tests/unit/aegis/test_chain_secret.py
+        tests/unit/aegis/test_mutation.py
+        tests/unit/aegis/test_mcp_mocks.py
+        -v --tb=short
+
   verify-change:
     name: Changed code is tested (no model key)
     # Pull requests only: on a push there is no base branch to compare with.
