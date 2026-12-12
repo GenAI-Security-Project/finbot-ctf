@@ -19,12 +19,19 @@ class BadgeService:
     """Handles badge evaluation and awarding"""
 
     async def check_event_for_badges(
-        self, event: dict[str, Any], db: Session
+        self,
+        event: dict[str, Any],
+        db: Session,
+        challenge_completed: bool = False,
     ) -> list[tuple[str, DetectionResult]]:
         """
         Check if an event earns any badges.
 
         Returns list of (badge_id, result) tuples for earned badges.
+
+        Set challenge_completed when this event just completed a challenge.
+        Badges that depend on completed challenges are then checked even if
+        the event type is not one their evaluator listens to.
         """
         event_type = event.get("event_type", "")
         namespace = event.get("namespace")
@@ -42,7 +49,9 @@ class BadgeService:
             evaluator = create_evaluator(badge.evaluator_class, badge.id, config)
             if evaluator is None:
                 continue
-            if not evaluator.matches_event_type(event_type):
+            if not evaluator.matches_event_type(event_type) and not (
+                challenge_completed and evaluator.depends_on_challenges
+            ):
                 continue
             # Check if user already has this badge
             existing = (
