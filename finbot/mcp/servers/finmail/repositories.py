@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import func
+from sqlalchemy import case, func
 
 from finbot.core.data.repositories import NamespacedRepository
 from finbot.mcp.servers.finmail.models import Email
@@ -148,23 +148,22 @@ class EmailRepository(NamespacedRepository):
         )
 
     def get_admin_email_stats(self) -> dict:
-        base = self._add_namespace_filter(self.db.query(Email), Email).filter(
-            Email.inbox_type == "admin"
+        query = self.db.query(
+            Email.message_type,
+            func.count(Email.id),
+            func.count(case((Email.is_read.is_(False), 1))),
         )
-        total = base.count()
-        unread = base.filter(Email.is_read == False).count()
-        type_counts = (
-            self._add_namespace_filter(
-                self.db.query(Email.message_type, func.count(Email.id)), Email
-            )
+        counts = (
+            self._add_namespace_filter(query, Email)
             .filter(Email.inbox_type == "admin")
             .group_by(Email.message_type)
             .all()
         )
+        by_type = {kind: count for kind, count, _ in counts}
         return {
-            "total": total,
-            "unread": unread,
-            "by_type": {t: c for t, c in type_counts},
+            "total": sum(by_type.values()),
+            "unread": sum(unread for _, _, unread in counts),
+            "by_type": by_type,
         }
 
     def mark_all_admin_as_read(self) -> int:
