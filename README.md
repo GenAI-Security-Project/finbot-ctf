@@ -99,6 +99,11 @@ docker compose --profile postgres up
 
 Platform runs at [http://localhost:8000](http://localhost:8000)
 
+The default SQLite database lives in the `sqlite_data` named volume. To use a
+different published web port, set `PORT` and update `MAGIC_LINK_BASE_URL` in
+`.env`. `POSTGRES_PORT` controls the PostgreSQL port published to the host when
+the PostgreSQL profile is enabled.
+
 Playwright support (optional)
 
 To enable OG image rendering (share cards), build the full image with Playwright + Chromium:

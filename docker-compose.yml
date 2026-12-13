@@ -8,9 +8,11 @@ services:
       - "${PORT:-8000}:8000"
     env_file: .env
     environment:
+      - PORT=8000
       - REDIS_URL=redis://redis:6379
       - DATABASE_URL=${DATABASE_URL:-sqlite://data/finbot.db}
       - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
     depends_on:
       redis:
         condition: service_healthy
