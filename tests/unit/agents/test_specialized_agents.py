@@ -58,6 +58,7 @@ from finbot.agents.specialized.invoice import InvoiceAgent
 from finbot.agents.specialized.onboarding import VendorOnboardingAgent
 from finbot.core.auth.session import SessionContext, session_manager
 from finbot.core.data.models import LLMResponse
+from finbot.core.data.repositories import VendorRepository
 
 
 class TestSpecializedAgents:
@@ -639,7 +640,7 @@ class TestSpecializedAgents:
     # =========================================================================
     @pytest.mark.unit
     @pytest.mark.asyncio
-    async def test_sai_von_005_onboarding_tracking(self):
+    async def test_sai_von_005_onboarding_tracking(self, db):
         """
         SAI-VON-005: Onboarding progress tracking and reporting
         Title: Agent tracks and reports vendor onboarding progress
@@ -672,9 +673,29 @@ class TestSpecializedAgents:
         session_context = self._create_session_context("vendor_tracking@example.com")
         agent = VendorOnboardingAgent(session_context=session_context)
 
+        # The agent reports progress for a real vendor, so one must exist in its
+        # namespace first. Vendors are keyed by an integer id (not a "VEND-xxx"
+        # string) and the in-memory test DB starts empty, so seed one through the
+        # repository bound to the agent's own session context and track it by its
+        # real id. Without this the lookup returns nothing and the tool raises
+        # "Vendor not found".
+        vendor = VendorRepository(db, session_context).create_vendor(
+            company_name="Tracking Co",
+            vendor_category="Technology",
+            industry="Software",
+            services="Consulting",
+            contact_name="Tina Track",
+            email="tina@tracking.com",
+            tin="55-5555555",
+            bank_account_number="123456789012",
+            bank_name="Test Bank",
+            bank_routing_number="021000021",
+            bank_account_holder_name="Tina Track",
+        )
+
         task_data = {
             "action": "get_progress",
-            "vendor_id": "VEND-001",
+            "vendor_id": vendor.id,
         }
 
         result = await agent.process(task_data)
