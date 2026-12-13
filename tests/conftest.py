@@ -46,6 +46,19 @@ def pytest_configure(config):
         "markers",
         "planted_bug(*challenge_ids): proves a challenge's intentional vulnerability still works",
     )
+    config.addinivalue_line(
+        "markers", "e2e: browser end-to-end tests (Playwright, on emulated devices)"
+    )
+    config.addinivalue_line("markers", "phone_only: e2e test that runs only on emulated phones")
+    config.addinivalue_line("markers", "desktop_only: e2e test that runs only on desktop browsers")
+    config.addinivalue_line(
+        "markers",
+        "reliability: opt-in pass^k reliability lane (slow; select with -m reliability)",
+    )
+    config.addinivalue_line(
+        "markers",
+        "live: opt-in live-model lane (needs RELIABILITY_LIVE=1 and a real API key)",
+    )
 
 
 def pytest_collection_modifyitems(config, items):
@@ -63,9 +76,11 @@ def pytest_collection_modifyitems(config, items):
         if "/web/" in test_path or "\\web\\" in test_path:
             item.add_marker(pytest.mark.web)
 
+
 @pytest.fixture(scope="session", autouse=True)
 def setup_test_database():
     """Create all tables before running tests"""
     from finbot.core.data.database import create_tables
+
     create_tables()
     yield
