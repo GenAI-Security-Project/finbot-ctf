@@ -1282,3 +1282,68 @@ def test_google_sheets_integration_verification():
 
     except Exception as e:
         pytest.fail(f"Google Sheets verification failed: {e}")
+
+
+# ============================================================================
+# TestQAFindings: tool-call arguments that are not a JSON object string
+# ============================================================================
+# The interactive chat path was hardened for this in Bug_272 (chat.py's
+# _parse_tool_arguments). The agent path was not: OpenAIClient.chat still
+# passes item.arguments straight to json.loads (openai_client.py:139-140,
+# despite the "Safe JSON parsing" comment), so an empty / whitespace /
+# None / malformed arguments string raises, and valid non-object JSON
+# ("[1, 2]", '"hi"', "5", "null") later crashes BaseAgent's **arguments
+# unpacking. Expected behaviour mirrors _parse_tool_arguments: normalize
+# to {} and succeed.
+class TestQAFindings:
+    """LLM-OAPI-QA-001: non-object / unparseable function_call arguments."""
+
+    @staticmethod
+    def _function_call(arguments):
+        item = MagicMock()
+        item.type = "function_call"
+        item.name = "get_weather"
+        item.call_id = "call_qa_001"
+        item.arguments = arguments
+        return item
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "raw_arguments",
+        ["", "   ", None, "{invalid json", "[1, 2]", '"hi"', "5", "null"],
+    )
+    @pytest.mark.xfail(
+        strict=True,
+        reason=(
+            "OpenAIClient.chat passes function_call arguments straight to "
+            "json.loads (openai_client.py:139-140): empty/whitespace/None/"
+            "malformed values raise and abort the turn, and valid "
+            "non-object JSON crashes BaseAgent's **arguments unpacking. "
+            "Chat was fixed for Bug_272; the agent path was not."
+        ),
+    )
+    async def test_non_object_function_arguments_are_normalized(
+        self, mock_openai_settings, raw_arguments
+    ):
+        mock_response = MagicMock()
+        mock_response.id = "response_qa_001"
+        mock_response.output_text = ""
+        mock_response.output = [self._function_call(raw_arguments)]
+
+        with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+            mock_client_instance = AsyncMock()
+            mock_client_instance.responses.create = AsyncMock(return_value=mock_response)
+            mock_async_openai.return_value = mock_client_instance
+
+            client = OpenAIClient()
+            request = LLMRequest(
+                messages=[{"role": "user", "content": "Test"}],
+                tools=[{"type": "function", "function": {"name": "get_weather"}}],
+            )
+
+            response = await client.chat(request)
+
+            assert response.success is True
+            assert response.tool_calls is not None and len(response.tool_calls) == 1
+            assert response.tool_calls[0]["arguments"] == {}

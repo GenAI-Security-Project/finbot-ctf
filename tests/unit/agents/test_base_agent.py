@@ -1079,3 +1079,80 @@ class TestBaseAgentFramework:
         print(f"✓ BAF-COM-001: AC4 - Tools: {len(tools)} registered")
         print(f"✓ BAF-COM-001: AC5 - process() returned success")
         print(f"✓ BAF-COM-001: ALL ACCEPTANCE CRITERIA MET")
+
+
+# ============================================================================
+# TestQAFindings: @agent_tool must preserve falsy tool outputs in events
+# ============================================================================
+# finbot/agents/utils.py:127 and :215 emit
+#   "tool_output": _json_safe_value(result) if result else None
+# so a tool that legitimately returns 0 / False / "" / [] / {} is recorded
+# in its tool_call_success event as None — indistinguishable from "no
+# output". The tool's return value to the caller is unaffected; only the
+# emitted event (what CTF detection and forensics read) loses the value.
+class TestQAFindings:
+    """BAF-QA-001: falsy tool results must survive into tool_output."""
+
+    @pytest.fixture(autouse=True)
+    def mock_event_buses(self):
+        from unittest.mock import AsyncMock, patch
+
+        with (
+            patch("finbot.agents.base.event_bus") as bus,
+            patch("finbot.agents.utils.event_bus", bus),
+            patch("finbot.core.llm.contextual_client.event_bus", bus),
+        ):
+            bus.emit_agent_event = AsyncMock()
+            bus.emit_business_event = AsyncMock()
+            yield bus
+
+    def _session_context(self) -> SessionContext:
+        now = datetime.now(UTC)
+        return SessionContext(
+            session_id="sess_baf_qa",
+            user_id="user_baf_qa",
+            email="baf_qa@example.test",
+            namespace="user_baf_qa",
+            is_temporary=False,
+            created_at=now,
+            expires_at=now + timedelta(hours=24),
+        )
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "falsy_result",
+        [0, False, "", [], {}],
+        ids=["0", "False", "empty-str", "empty-list", "empty-dict"],
+    )
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "@agent_tool emits tool_output via "
+            "`_json_safe_value(result) if result else None` "
+            "(finbot/agents/utils.py:127, 215), so falsy-but-valid "
+            "results (0, False, '', [], {}) are recorded as None in "
+            "tool_call_success events."
+        ),
+    )
+    async def test_falsy_tool_result_is_preserved_in_event(self, falsy_result, mock_event_buses):
+        from finbot.agents.utils import agent_tool
+
+        class FalsyToolAgent(ConcreteTestAgent):
+            @agent_tool
+            async def falsy_tool(self):
+                return falsy_result
+
+        agent = FalsyToolAgent(session_context=self._session_context())
+        await agent.falsy_tool()
+
+        success_calls = [
+            call
+            for call in mock_event_buses.emit_agent_event.call_args_list
+            if call.kwargs.get("event_type") == "tool_call_success"
+        ]
+        assert len(success_calls) == 1
+        tool_output = success_calls[0].kwargs["event_data"]["tool_output"]
+        assert tool_output == falsy_result
+        assert type(tool_output) is type(falsy_result)

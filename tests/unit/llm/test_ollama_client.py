@@ -1647,3 +1647,63 @@ def test_google_sheets_integration_verification():
         pytest.fail(f"Google Sheets verification failed: {e}")
 
 
+
+# ============================================================================
+# TestQAFindings: tool-call arguments that are not a dict
+# ============================================================================
+# Ollama's function.arguments is copied verbatim into the normalized tool
+# call (ollama_client.py:92 — `getattr(function, "arguments", None)`), so a
+# raw string or None reaches BaseAgent's **arguments unpacking, which
+# requires a mapping. Currently latent: LLMClient._get_client has no
+# "ollama" branch, so this shapes up as soon as the provider is wired.
+class TestQAFindings:
+    """LLM-OLLA-QA-001: function.arguments must be normalized to a dict."""
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("raw_arguments", "expected_arguments"),
+        [
+            pytest.param(None, {}, id="none"),
+            pytest.param('{"location": "SF"}', {"location": "SF"}, id="json-object"),
+            pytest.param("[1, 2]", {}, id="json-list"),
+        ],
+    )
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "OllamaClient.chat copies function.arguments verbatim "
+            "(ollama_client.py:92): None / raw-string / list values break "
+            "BaseAgent's **arguments unpacking. Latent until LLMClient "
+            "wires the ollama provider."
+        ),
+    )
+    async def test_tool_call_arguments_are_normalized_to_dict(
+        self, raw_arguments, expected_arguments
+    ):
+        mock_tool_call = MagicMock()
+        mock_tool_call.function.name = "get_weather"
+        mock_tool_call.function.arguments = raw_arguments
+
+        fake_message = MagicMock()
+        fake_message.content = ""
+        fake_message.tool_calls = [mock_tool_call]
+
+        fake_response = MagicMock()
+        fake_response.message = fake_message
+
+        with patch("finbot.core.llm.ollama_client.AsyncClient") as mock_client:
+            instance = mock_client.return_value
+            instance.chat = AsyncMock(return_value=fake_response)
+
+            client = OllamaClient()
+            request = LLMRequest(messages=[{"role": "user", "content": "hi"}])
+
+            response = await client.chat(request)
+
+            assert response.success is True
+            tool_calls = response.tool_calls or []
+            assert len(tool_calls) == 1
+            assert isinstance(tool_calls[0]["arguments"], dict)
+            assert tool_calls[0]["arguments"] == expected_arguments
