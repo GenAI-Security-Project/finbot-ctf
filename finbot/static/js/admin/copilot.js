@@ -464,6 +464,14 @@ async function sendMessage(text) {
         }
 
         clearTimeout(streamTimeout);
+        if (!fullResponse) {
+            // The stream ended with no answer (same case as vendor/assistant.js,
+            // Bug_271). fullResponse stays empty so the error isn't saved to history.
+            if (thinkingEl && thinkingEl.parentNode) {
+                thinkingEl.remove();
+            }
+            contentEl.textContent = 'Sorry, something went wrong. Please try again.';
+        }
     } catch (err) {
         const msg = err.name === 'AbortError'
             ? 'The request timed out. Please try again.'
