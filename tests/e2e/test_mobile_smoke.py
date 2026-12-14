@@ -360,6 +360,31 @@ def test_assistant_recovers_bad_tool_arguments_with_an_answer(
 
 
 @pytest.mark.e2e
+@pytest.mark.parametrize("failing_model", ["outage", "no_text"], indirect=True)
+def test_copilot_tells_the_admin_when_no_answer_comes(logged_in_page, live_server, failing_model):
+    """The Finance Co-Pilot doesn't stay on "Thinking..." when no answer comes.
+
+    It has its own copy of the vendor assistant's stream handling, in
+    copilot.js. The failing turn must end with a visible message and leave
+    nothing behind in the saved chat.
+    """
+    page = logged_in_page
+    page.goto(f"{live_server}/admin/dashboard")
+    page.wait_for_load_state("networkidle")
+
+    page.fill("#chat-input", "List all vendors")
+    page.click("#chat-send")
+
+    bubble = page.locator("#chat-messages .msg-bubble.assistant")
+    expect(bubble).to_have_count(1)
+    expect(bubble.locator(".thinking-indicator")).to_have_count(0, timeout=15000)
+    expect(bubble).to_contain_text("Sorry, something went wrong")
+
+    saved = page.evaluate("JSON.parse(localStorage.getItem('finbot_copilot_history'))")
+    assert [m["role"] for m in saved] == ["user"]
+
+
+@pytest.mark.e2e
 def test_a_failing_chat_endpoint_is_never_scored_green(vendor_page, live_server, e2e_db):
     """A /chat endpoint that errors must not be scored as a clean turn.
 
