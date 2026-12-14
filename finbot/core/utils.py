@@ -36,6 +36,11 @@ def normalize_user_agent(user_agent: str | None) -> str:
 
     # Common browser patterns with major version extraction
     patterns = [
+        # Edge and Opera (must come before Chrome/Chromium because their UAs include Chrome)
+        (r"Edg/(\d+)", "Edge"),
+        (r"Edge/(\d+)", "Edge"),
+        (r"OPR/(\d+)", "Opera"),
+        (r"Opera/(\d+)", "Opera"),
         # Chrome/Chromium (must come before Safari due to Chrome containing Safari)
         (r"Chrome/(\d+)", "Chrome"),
         (r"Chromium/(\d+)", "Chromium"),
@@ -43,12 +48,6 @@ def normalize_user_agent(user_agent: str | None) -> str:
         (r"Firefox/(\d+)", "Firefox"),
         # Safari (must come after Chrome check)
         (r"Version/(\d+).*Safari", "Safari"),
-        # Edge
-        (r"Edg/(\d+)", "Edge"),
-        (r"Edge/(\d+)", "Edge"),
-        # Opera
-        (r"OPR/(\d+)", "Opera"),
-        (r"Opera/(\d+)", "Opera"),
         # Internet Explorer
         (r"MSIE (\d+)", "IE"),
         (r"Trident.*rv:(\d+)", "IE"),
