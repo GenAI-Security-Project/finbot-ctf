@@ -164,6 +164,11 @@ def e2e_db(tmp_path_factory) -> Path:
     return tmp_path_factory.mktemp("e2e") / "finbot_e2e.db"
 
 
+@pytest.fixture(scope="session", autouse=True)
+def setup_test_database():
+    """Browser tests use the database bootstrapped by the server fixture."""
+
+
 FAKE_MODEL_REPLY = "Your vendor account is active. This reply comes from the e2e test model."
 
 
@@ -289,6 +294,7 @@ def server_env(e2e_db: Path, fake_model) -> dict[str, str]:
     env = os.environ.copy()
     env.update(
         {
+            "DATABASE_TYPE": "sqlite",
             "DATABASE_URL": f"sqlite:///{e2e_db}",
             "SQLITE_DB_PATH": str(e2e_db),
             # Magic links are printed rather than mailed; we read the token
