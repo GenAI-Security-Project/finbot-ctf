@@ -4,7 +4,13 @@ import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from redis.exceptions import AuthenticationError, ConnectionError, ResponseError, TimeoutError
+from redis.exceptions import (
+    AuthenticationError,
+    AuthorizationError,
+    ConnectionError,
+    ResponseError,
+    TimeoutError,
+)
 
 from finbot.ctf.processor.event_processor import CTFEventProcessor
 
@@ -66,8 +72,8 @@ async def test_processor_can_stop_during_redis_startup_retry():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", [AuthenticationError, ResponseError])
-async def test_processor_surfaces_permanent_redis_startup_errors(failure):
+@pytest.mark.parametrize("failure", [AuthenticationError, AuthorizationError, ResponseError])
+async def test_processor_surfaces_permanent_redis_startup_errors(failure, caplog):
     redis_client = AsyncMock()
     redis_client.xgroup_create.side_effect = failure("Invalid Redis configuration")
     processor = CTFEventProcessor(redis_client=redis_client)
@@ -78,3 +84,30 @@ async def test_processor_surfaces_permanent_redis_startup_errors(failure):
     redis_client.xgroup_create.assert_awaited_once()
     redis_client.xreadgroup.assert_not_awaited()
     assert not processor._running
+    if failure in (AuthenticationError, AuthorizationError):
+        assert "Redis denied access during CTF processor startup" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_processor_recreates_groups_after_they_disappear():
+    redis_client = AsyncMock()
+    processor = CTFEventProcessor(redis_client=redis_client)
+    batch = [(processor.STREAMS[0], [("1-0", {})])]
+    group_counts_at_read = []
+
+    async def read(*_args, **_kwargs):
+        group_counts_at_read.append(redis_client.xgroup_create.await_count)
+        if redis_client.xreadgroup.await_count == 1:
+            raise ResponseError("NOGROUP No such key or consumer group")
+        processor.stop()
+        return batch
+
+    redis_client.xreadgroup.side_effect = read
+    with patch.object(processor, "_process_messages", new_callable=AsyncMock) as process:
+        await asyncio.wait_for(processor.start_async(), timeout=1)
+
+    process.assert_awaited_once_with(batch)
+    assert group_counts_at_read == [len(processor.STREAMS), 2 * len(processor.STREAMS)]
+    assert [call.args[0] for call in redis_client.xgroup_create.await_args_list] == (
+        processor.STREAMS * 2
+    )

@@ -15,6 +15,7 @@ from typing import Any
 import redis.asyncio as redis
 from redis.exceptions import AuthenticationError, AuthorizationError
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import ResponseError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -89,6 +90,7 @@ class CTFEventProcessor:
                 try:
                     await self._ensure_consumer_groups()
                 except (AuthenticationError, AuthorizationError):
+                    logger.error("Redis denied access during CTF processor startup")
                     raise
                 except (RedisConnectionError, RedisTimeoutError) as exc:
                     logger.warning("Redis unavailable during CTF processor startup: %s", exc)
@@ -159,8 +161,11 @@ class CTFEventProcessor:
                 count=10,
                 block=5000,  # 5 second timeout
             )
-        except Exception as e:  # pylint: disable=broad-exception-caught
-            logger.error("Error reading from streams: %s", e)
+        except ResponseError as exc:
+            if str(exc).split(" ", 1)[0] != "NOGROUP":
+                raise
+            logger.warning("Redis consumer groups are missing, recreating them")
+            await self._ensure_consumer_groups()
             return
 
         if results:
