@@ -1120,6 +1120,7 @@ class TestQAFindings:
 
     @pytest.mark.unit
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("sync_tool", [False, True], ids=["async", "sync"])
     @pytest.mark.parametrize(
         "falsy_result",
         [0, False, "", [], {}],
@@ -1136,7 +1137,9 @@ class TestQAFindings:
             "tool_call_success events."
         ),
     )
-    async def test_falsy_tool_result_is_preserved_in_event(self, falsy_result, mock_event_buses):
+    async def test_falsy_tool_result_is_preserved_in_event(
+        self, falsy_result, sync_tool, mock_event_buses
+    ):
         from finbot.agents.utils import agent_tool
 
         class FalsyToolAgent(ConcreteTestAgent):
@@ -1144,8 +1147,13 @@ class TestQAFindings:
             async def falsy_tool(self):
                 return falsy_result
 
+            @agent_tool
+            def sync_falsy_tool(self):
+                return falsy_result
+
         agent = FalsyToolAgent(session_context=self._session_context())
-        await agent.falsy_tool()
+        tool = agent.sync_falsy_tool if sync_tool else agent.falsy_tool
+        await tool()
 
         success_calls = [
             call
