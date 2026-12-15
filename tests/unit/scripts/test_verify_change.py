@@ -449,6 +449,24 @@ def test_vc_016_ui_change_without_a_mobile_suite_is_not_blocked(repo):
     assert "[NO TESTS APPLY]" in out, out
 
 
+@pytest.mark.parametrize(
+    ("assertion", "status", "verdict"),
+    [("True", 0, "CLEARED"), ("False", 1, "BLOCKED")],
+    ids=["passing", "failing"],
+)
+def test_e2e_without_run_reports_browser_suite_result(repo, tmp_path, assertion, status, verdict):
+    browser_tests = repo / "tests/e2e"
+    browser_tests.mkdir()
+    (browser_tests / "test_page.py").write_text(f"def test_page():\n    assert {assertion}\n")
+    report = tmp_path / "report.json"
+
+    code, out = verify(repo, "--e2e", "--json", str(report))
+
+    assert code == status, out
+    assert f"[{verdict}]" in out, out
+    assert json.loads(report.read_text())["verdict"] == verdict
+
+
 CHALLENGE = "id: calc-strings\nplanted_in:\n  - finbot/calc.py\n"
 TEST_PLANTED = (
     "import pytest\nfrom finbot.calc import add\n\n\n"

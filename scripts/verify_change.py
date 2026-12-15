@@ -22,6 +22,7 @@ Usage:
     python scripts/verify_change.py                  # list affected tests only
     python scripts/verify_change.py --run            # run unit + integration tests
     python scripts/verify_change.py --coverage       # run them and find changed lines no test runs
+    python scripts/verify_change.py --e2e            # run applicable browser tests only
     python scripts/verify_change.py --run --e2e      # also run the mobile browser suite
     python scripts/verify_change.py --base origin/main --coverage
     python scripts/verify_change.py --coverage --json gaps.json  # machine-readable gap report
@@ -584,7 +585,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Verify a branch before merge.")
     parser.add_argument("--base", default="main", help="branch to compare against (default: main)")
     parser.add_argument("--run", action="store_true", help="run affected unit and integration tests")
-    parser.add_argument("--e2e", action="store_true", help="also run the mobile browser suite")
+    parser.add_argument("--e2e", action="store_true", help="run applicable browser tests")
     parser.add_argument(
         "--coverage", action="store_true",
         help="run affected tests with coverage and list changed lines no test runs (implies --run)",
@@ -620,7 +621,7 @@ def decide(failed: list[str], reasons: list[str], ran: bool, tests_ran: bool) ->
         return 0, "NOT RUN", "nothing blocking found; rerun with --run for a verdict"
     if not tests_ran:
         return 0, "NO TESTS APPLY", "0 tests ran: no changed file is app code or a test"
-    return 0, "CLEARED", "the tests that import the changed code pass, and definitions are valid"
+    return 0, "CLEARED", "the selected tests pass, and definitions are valid"
 
 
 def main() -> int:
@@ -634,6 +635,8 @@ def main() -> int:
     unit = sorted(changes.affected - set(browser))
     has_e2e_suite = any(E2E_DIR.glob("test_*.py"))
     needs_e2e = has_e2e_suite and (bool(browser) or changes.ui_changed)
+    run_unit = args.run and bool(unit)
+    run_browser = args.e2e and needs_e2e
 
     print(f"Changed files vs {args.base}: {len(files)}")
     section("Affected unit/integration tests", unit)
@@ -650,11 +653,11 @@ def main() -> int:
     coverage_rows = []
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "coverage.json" if args.coverage else None
-        if args.run and unit and not run_pytest(unit, report):
+        if run_unit and not run_pytest(unit, report):
             failed.append("unit/integration tests failed")
         if report and report.exists():
             coverage_rows = coverage_of_changes(changes.tested, merge_base, untracked, report)
-    if args.e2e and needs_e2e and not run_pytest([E2E_DIR]):
+    if run_browser and not run_pytest([E2E_DIR]):
         failed.append("mobile browser tests failed")
     low_coverage = report_coverage(coverage_rows, args.min_coverage) if coverage_rows else None
 
@@ -662,7 +665,9 @@ def main() -> int:
     failed += ["challenge definitions invalid"] * bool(definition_errors)
     reasons = [f"{len(changes.untested)} changed source file(s) have no tests"] * bool(changes.untested)
     reasons += [low_coverage] * bool(low_coverage)
-    code, label, detail = decide(failed, reasons, args.run, tests_ran=bool(unit) or (needs_e2e and args.e2e))
+    code, label, detail = decide(
+        failed, reasons, ran=args.run or run_browser, tests_ran=run_unit or run_browser
+    )
     print(f"\n[{label}] {detail}")
     write_reports(args.json, {
         "base": args.base,
