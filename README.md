@@ -104,6 +104,11 @@ different published web port, set `PORT` and update `MAGIC_LINK_BASE_URL` in
 `.env`. `POSTGRES_PORT` controls the PostgreSQL port published to the host when
 the PostgreSQL profile is enabled.
 
+If your existing `.env` contains `DATABASE_URL=sqlite://finbot.db`, remove that
+line to switch to the named volume. Back up any data you need from the old
+container before recreating it. Compose uses a new database if the volume is
+empty, and the old database file is not moved automatically.
+
 Playwright support (optional)
 
 To enable OG image rendering (share cards), build the full image with Playwright + Chromium:
