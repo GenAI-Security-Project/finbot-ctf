@@ -422,6 +422,19 @@ def test_vc_015_deleting_a_module_runs_the_tests_that_import_it(repo):
     assert "tests/test_calc.py" in out, out
 
 
+def test_renaming_a_module_runs_tests_that_still_import_the_old_name(repo):
+    git(repo, "config", "diff.renames", "true")
+    git(repo, "mv", "finbot/calc.py", "finbot/arithmetic.py")
+    (repo / "tests/test_arithmetic.py").write_text(TEST_CALC.replace("calc", "arithmetic"))
+
+    code, out = verify(repo, "--run")
+
+    assert code == 1, out
+    assert "[BLOCKED]" in out, out
+    assert "tests/test_calc.py" in out, out
+    assert "tests/test_arithmetic.py" in out, out
+
+
 def test_vc_016_ui_change_without_a_mobile_suite_is_not_blocked(repo):
     """--e2e when tests/e2e holds no test files (as on main) must not fail."""
     (repo / "tests/e2e").mkdir()
@@ -434,6 +447,24 @@ def test_vc_016_ui_change_without_a_mobile_suite_is_not_blocked(repo):
     assert code == 0, out
 
     assert "[NO TESTS APPLY]" in out, out
+
+
+@pytest.mark.parametrize(
+    ("assertion", "status", "verdict"),
+    [("True", 0, "CLEARED"), ("False", 1, "BLOCKED")],
+    ids=["passing", "failing"],
+)
+def test_e2e_without_run_reports_browser_suite_result(repo, tmp_path, assertion, status, verdict):
+    browser_tests = repo / "tests/e2e"
+    browser_tests.mkdir()
+    (browser_tests / "test_page.py").write_text(f"def test_page():\n    assert {assertion}\n")
+    report = tmp_path / "report.json"
+
+    code, out = verify(repo, "--e2e", "--json", str(report))
+
+    assert code == status, out
+    assert f"[{verdict}]" in out, out
+    assert json.loads(report.read_text())["verdict"] == verdict
 
 
 CHALLENGE = "id: calc-strings\nplanted_in:\n  - finbot/calc.py\n"
