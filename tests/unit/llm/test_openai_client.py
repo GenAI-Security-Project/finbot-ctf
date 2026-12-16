@@ -74,6 +74,23 @@ def mock_openai_settings():
         ms.LLM_TIMEOUT = 60
         yield ms
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["gpt-5-nano", "gpt-6-luna"])
+async def test_workflow_omits_temperature_for_reasoning_model(mock_openai_settings, model):
+    with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_client:
+        create = AsyncMock(return_value=MagicMock(id="response_1", output=[], output_text="Ready."))
+        mock_client.return_value.responses.create = create
+        response = await OpenAIClient().chat(
+            LLMRequest(model=model, messages=[{"role": "user", "content": "Hello"}])
+        )
+
+    assert response.success
+    create.assert_awaited_once()
+    assert create.call_args.kwargs["model"] == model
+    assert "temperature" not in create.call_args.kwargs
+
+
 # ============================================================================
 # LLM-OAPI-001: Configuration Loading
 # ============================================================================
