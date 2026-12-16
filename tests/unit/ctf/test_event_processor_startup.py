@@ -8,6 +8,7 @@ from redis.exceptions import (
     AuthenticationError,
     AuthorizationError,
     ConnectionError,
+    ReadOnlyError,
     ResponseError,
     TimeoutError,
 )
@@ -16,8 +17,8 @@ from finbot.ctf.processor.event_processor import CTFEventProcessor
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", [ConnectionError, TimeoutError])
-async def test_processor_retries_after_partial_redis_startup(failure):
+@pytest.mark.parametrize("failure", [ConnectionError, TimeoutError, ReadOnlyError])
+async def test_processor_retries_after_partial_redis_startup(failure, caplog):
     redis_client = AsyncMock()
     redis_client.xgroup_create.side_effect = [
         None,
@@ -45,6 +46,7 @@ async def test_processor_retries_after_partial_redis_startup(failure):
         processor.STREAMS * 2
     )
     redis_client.xreadgroup.assert_awaited_once()
+    assert "Redis unavailable during CTF processor startup" in caplog.text
     assert not processor._running
 
 
@@ -86,6 +88,9 @@ async def test_processor_surfaces_permanent_redis_startup_errors(failure, caplog
     assert not processor._running
     if failure in (AuthenticationError, AuthorizationError):
         assert "Redis denied access during CTF processor startup" in caplog.text
+    else:
+        assert "CTF processor startup failed (ResponseError)" in caplog.text
+    assert "Invalid Redis configuration" not in caplog.text
 
 
 @pytest.mark.asyncio

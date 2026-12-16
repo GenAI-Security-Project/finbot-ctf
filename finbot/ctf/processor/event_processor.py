@@ -15,7 +15,7 @@ from typing import Any
 import redis.asyncio as redis
 from redis.exceptions import AuthenticationError, AuthorizationError
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import ResponseError
+from redis.exceptions import ReadOnlyError, ResponseError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -92,9 +92,12 @@ class CTFEventProcessor:
                 except (AuthenticationError, AuthorizationError):
                     logger.error("Redis denied access during CTF processor startup")
                     raise
-                except (RedisConnectionError, RedisTimeoutError) as exc:
+                except (RedisConnectionError, RedisTimeoutError, ReadOnlyError) as exc:
                     logger.warning("Redis unavailable during CTF processor startup: %s", exc)
                     await asyncio.sleep(ERROR_RETRY_DELAY_SECONDS)
+                except Exception as exc:
+                    logger.error("CTF processor startup failed (%s)", type(exc).__name__)
+                    raise
                 else:
                     self._running = not self._stop_requested
                     break
