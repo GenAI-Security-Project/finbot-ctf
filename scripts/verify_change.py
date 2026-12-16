@@ -74,7 +74,9 @@ def changed_files(base: str) -> tuple[list[Path], list[Path], str, set[str]]:
     """
     merge_base = git("merge-base", base, "HEAD")[0]
     untracked = set(git("ls-files", "--others", "--exclude-standard"))
-    paths = sorted(project_root / n for n in set(git("diff", "--name-only", merge_base)) | untracked)
+    # Include both paths of a rename so tests importing the old module still run.
+    changed = set(git("diff", "--name-only", "--no-renames", merge_base))
+    paths = sorted(project_root / name for name in changed | untracked)
     files = [p for p in paths if p.is_file()]
     deleted = [p for p in paths if not p.exists()]
     return files, deleted, merge_base, untracked
