@@ -101,12 +101,13 @@ def main():
     print("  What you can run")
     print("=" * 55)
     print(f"  Docker Compose (quickest)         {status(docker_ready)}  {'Ready' if docker_ready else 'Docker not available'}")
-    print(f"  Local + SQLite (minimal)          {status(sqlite_ready)}  {'Ready' if sqlite_ready else 'missing: ' + ', '.join(
-        name for ok, name in [(py_ok, 'Python 3.13+'), (uv_ok, 'uv'), (redis_ok, 'Redis')] if not ok
-    )}")
-    print(f"  Local + PostgreSQL (recommended)  {status(pg_ready)}  {'Ready' if pg_ready else 'missing: ' + ', '.join(
-        name for ok, name in [(py_ok, 'Python 3.13+'), (uv_ok, 'uv'), (redis_ok, 'Redis'), (pg_ok, 'PostgreSQL')] if not ok
-    )}")
+    local_requirements = [(py_ok, "Python 3.13+"), (uv_ok, "uv"), (redis_ok, "Redis")]
+    sqlite_missing = [name for ready, name in local_requirements if not ready]
+    postgres_missing = sqlite_missing + ([] if pg_ok else ["PostgreSQL"])
+    sqlite_summary = "Ready" if sqlite_ready else "missing: " + ", ".join(sqlite_missing)
+    postgres_summary = "Ready" if pg_ready else "missing: " + ", ".join(postgres_missing)
+    print(f"  Local + SQLite (minimal)          {status(sqlite_ready)}  {sqlite_summary}")
+    print(f"  Local + PostgreSQL (recommended)  {status(pg_ready)}  {postgres_summary}")
 
     if not redis_ok and local_base:
         print("\n  ⚠️  Without Redis the platform starts but CTF challenge detection won't work.")
