@@ -306,7 +306,7 @@ def server_env(e2e_db: Path, fake_model) -> dict[str, str]:
 
 
 @pytest.fixture(scope="session")
-def live_server(server_env: dict[str, str]) -> str:
+def live_server(server_env: dict[str, str], tmp_path_factory) -> str:
     """Run migrations, seed CTF definitions, and serve the app on a free port.
 
     Yields the base URL. The server runs as a subprocess rather than in-process
@@ -333,6 +333,10 @@ def live_server(server_env: dict[str, str]) -> str:
             "e2e bootstrap failed:\n" f"stdout:\n{bootstrap.stdout}\nstderr:\n{bootstrap.stderr}"
         )
 
+    # A file, not a pipe: nothing reads the pipe while the tests run, so the
+    # server would block on its own logging once the buffer is full.
+    log_path = tmp_path_factory.mktemp("server") / "server.log"
+    log_file = log_path.open("w", encoding="utf-8")
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -348,15 +352,18 @@ def live_server(server_env: dict[str, str]) -> str:
         ],
         cwd=REPO_ROOT,
         env=env,
-        stdout=subprocess.PIPE,
+        stdout=log_file,
         stderr=subprocess.STDOUT,
         text=True,
     )
+    log_file.close()
 
     deadline = time.monotonic() + SERVER_BOOT_TIMEOUT_S
     while time.monotonic() < deadline:
         if proc.poll() is not None:
-            pytest.fail(f"e2e server exited early:\n{proc.stdout.read()}")
+            pytest.fail(
+                f"e2e server exited early:\n{log_path.read_text(encoding='utf-8', errors='replace')}"
+            )
         try:
             if httpx.get(f"{base_url}/healthz", timeout=1.0).status_code == 200:
                 break
