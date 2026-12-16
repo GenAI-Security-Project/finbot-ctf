@@ -57,10 +57,7 @@ class OpenAIClient:
                 "timeout": settings.LLM_TIMEOUT,
             }
 
-            no_temperature = any(
-                model.startswith(p) for p in ("o1", "o3", "o4", "gpt-5")
-            )
-            if not no_temperature:
+            if not model.startswith(("o1", "o3", "o4", "gpt-5", "gpt-6")):
                 create_params["temperature"] = temperature
 
             if request.output_json_schema:

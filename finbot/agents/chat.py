@@ -380,10 +380,7 @@ class ChatAssistantBase:
                 "stream": True,
                 "max_output_tokens": settings.LLM_MAX_TOKENS,
             }
-            no_temperature = any(
-                self._model.startswith(p) for p in ("o1", "o3", "o4", "gpt-5")
-            )
-            if not no_temperature:
+            if not self._model.startswith(("o1", "o3", "o4", "gpt-5", "gpt-6")):
                 stream_params["temperature"] = settings.LLM_DEFAULT_TEMPERATURE
 
             await self._guardrail_service.invoke(
