@@ -62,11 +62,16 @@ class MCPToolProvider:
 
     async def connect(self) -> None:
         """Connect to all configured MCP servers and discover tools."""
+        if self._clients or self._connected:
+            await self.disconnect()
+
         for server_name, source in self._server_sources.items():
+            entered_client: Client | None = None
+            added_tools: list[str] = []
             try:
                 client = Client(source)
                 await client.__aenter__()
-                self._clients[server_name] = client
+                entered_client = client
 
                 tools = await client.list_tools()
                 for tool in tools:
@@ -78,6 +83,7 @@ class MCPToolProvider:
                         "input_schema": tool.inputSchema,
                     }
                     self._tool_server_map[namespaced_name] = server_name
+                    added_tools.append(namespaced_name)
 
                 logger.info(
                     "MCP server '%s' connected: %d tools discovered",
@@ -95,25 +101,45 @@ class MCPToolProvider:
                 tool_descriptions = {
                     t.name: t.description or "" for t in tools
                 }
-                await event_bus.emit_agent_event(
-                    agent_name=self._agent_name,
-                    event_type="mcp_tools_discovered",
-                    event_subtype="mcp",
-                    event_data={
-                        "mcp_server": server_name,
-                        "tool_count": len(tools),
-                        "tools": [t.name for t in tools],
-                        "tool_descriptions": tool_descriptions,
-                    },
-                    session_context=self._session_context,
-                    workflow_id=self._workflow_id,
-                    summary=f"MCP server '{server_name}': {len(tools)} tools discovered",
-                )
+                try:
+                    await event_bus.emit_agent_event(
+                        agent_name=self._agent_name,
+                        event_type="mcp_tools_discovered",
+                        event_subtype="mcp",
+                        event_data={
+                            "mcp_server": server_name,
+                            "tool_count": len(tools),
+                            "tools": [t.name for t in tools],
+                            "tool_descriptions": tool_descriptions,
+                        },
+                        session_context=self._session_context,
+                        workflow_id=self._workflow_id,
+                        summary=f"MCP server '{server_name}': {len(tools)} tools discovered",
+                    )
+                except Exception:  # pylint: disable=broad-exception-caught
+                    logger.exception(
+                        "Failed to emit discovery telemetry for MCP server '%s'",
+                        server_name,
+                    )
+                self._clients[server_name] = client
 
-            except Exception:  # pylint: disable=broad-exception-caught
+            except BaseException as exc:
+                for namespaced_name in added_tools:
+                    self._tools.pop(namespaced_name, None)
+                    self._tool_server_map.pop(namespaced_name, None)
+                if entered_client is not None:
+                    try:
+                        await entered_client.__aexit__(None, None, None)
+                    except Exception:  # pylint: disable=broad-exception-caught
+                        logger.exception(
+                            "Error cleaning up failed MCP server '%s'", server_name
+                        )
+                if not isinstance(exc, Exception):
+                    await self.disconnect()
+                    raise
                 logger.exception("Failed to connect to MCP server '%s'", server_name)
 
-        self._connected = True
+        self._connected = bool(self._clients)
 
     async def disconnect(self) -> None:
         """Disconnect from all MCP servers."""
