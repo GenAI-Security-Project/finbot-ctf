@@ -72,6 +72,20 @@ def check_docker() -> bool:
         return False
 
 
+def check_docker_compose() -> bool:
+    """Check if the Docker Compose subcommand is available."""
+    try:
+        result = subprocess.run(
+            ["docker", "compose", "version"],
+            capture_output=True,
+            check=False,
+            timeout=5,
+        )
+        return result.returncode == 0
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        return False
+
+
 def main():
     print("Checking prerequisites...\n")
 
@@ -90,7 +104,7 @@ def main():
     print(f"  Docker         {status(docker_ok)}  {'running' if docker_ok else 'not available'}")
 
     # Feasibility
-    docker_ready = docker_ok
+    docker_ready = docker_ok and check_docker_compose()
     local_base = py_ok and uv_ok
     sqlite_ready = local_base and redis_ok
     pg_ready = local_base and redis_ok and pg_ok
@@ -100,7 +114,10 @@ def main():
     print("\n" + "=" * 55)
     print("  What you can run")
     print("=" * 55)
-    print(f"  Docker Compose (quickest)         {status(docker_ready)}  {'Ready' if docker_ready else 'Docker not available'}")
+    docker_summary = "Docker not available"
+    if docker_ok:
+        docker_summary = "Ready" if docker_ready else "Docker Compose not available"
+    print(f"  Docker Compose (quickest)         {status(docker_ready)}  {docker_summary}")
     local_requirements = [(py_ok, "Python 3.13+"), (uv_ok, "uv"), (redis_ok, "Redis")]
     sqlite_missing = [name for ready, name in local_requirements if not ready]
     postgres_missing = sqlite_missing + ([] if pg_ok else ["PostgreSQL"])
