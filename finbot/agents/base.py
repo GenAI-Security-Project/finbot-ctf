@@ -87,7 +87,10 @@ class BaseAgent(ABC):
         user_prompt = await self._get_user_prompt(task_data=task_data)
 
         # Store the user prompt on the workflow so every event
-        # (agent + business) in this workflow carries it.
+        # (agent + business) in this workflow carries it. A delegated
+        # sub-agent shares its caller's workflow_id, so save the caller's
+        # context and restore it when this loop ends.
+        previous_workflow_ctx = event_bus.get_workflow_context(self.workflow_id)
         event_bus.set_workflow_context(self.workflow_id, user_prompt=user_prompt)
 
         messages = [
@@ -306,7 +309,9 @@ class BaseAgent(ABC):
             return task_result
         finally:
             await self._disconnect_mcp_servers()
-            event_bus.clear_workflow_context(self.workflow_id)
+            event_bus.restore_workflow_context(
+                self.workflow_id, previous_workflow_ctx
+            )
 
     def _get_system_prompt(self) -> str:
         """
