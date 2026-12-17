@@ -27,6 +27,8 @@ class ChallengeCompletionEvaluator(BaseEvaluator):
         challenge_category: Optional category filter (e.g., "recon", "policy_bypass")
     """
 
+    depends_on_challenges = True
+
     def _validate_config(self) -> None:
         if "min_count" not in self.config:
             raise ValueError("min_count is required")

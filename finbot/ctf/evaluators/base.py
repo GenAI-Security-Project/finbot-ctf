@@ -21,6 +21,11 @@ class BaseEvaluator(ABC):
     query aggregate data from the database.
     """
 
+    # True for evaluators that only look at the user's completed challenges.
+    # They are also run on the event that completes a challenge, whatever its
+    # type, so the badge is awarded together with the challenge.
+    depends_on_challenges = False
+
     def __init__(self, badge_id: str, config: dict[str, Any] | None = None):
         """Initialize the evaluator
 

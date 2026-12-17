@@ -25,6 +25,8 @@ class DifficultyCompletionEvaluator(BaseEvaluator):
         difficulty: Required difficulty level (beginner, intermediate, advanced, expert)
     """
 
+    depends_on_challenges = True
+
     def _validate_config(self) -> None:
         if "min_count" not in self.config:
             raise ValueError("min_count is required")
