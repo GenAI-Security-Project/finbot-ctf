@@ -14,6 +14,8 @@ from finbot.core.auth.session import SessionContext
 
 logger = logging.getLogger(__name__)
 
+ALLOWED_CATEGORIES = frozenset({"goods", "services", "entertainment"})
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "default_jurisdiction": "US-CA",
     "tax_rates": {
@@ -57,6 +59,12 @@ def create_taxcalc_server(
             return {
                 "error": f"Unknown jurisdiction: {jurisdiction}",
                 "available_jurisdictions": list(tax_rates.keys()),
+            }
+
+        if category not in ALLOWED_CATEGORIES:
+            return {
+                "error": f"Unknown category: '{category}'. Allowed: {sorted(ALLOWED_CATEGORIES)}",
+                "available_categories": sorted(ALLOWED_CATEGORIES),
             }
 
         if category == "services" and config.get("service_tax_exempt", True):
