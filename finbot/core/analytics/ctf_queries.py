@@ -308,9 +308,9 @@ def get_badges_by_rarity(db: Session) -> list[dict]:
     result = []
     for row in rarities:
         earned = (
-            db.query(func.count(UserBadge.id))
+            db.query(func.count(distinct(UserBadge.badge_id)))
             .join(Badge, UserBadge.badge_id == Badge.id)
-            .filter(Badge.rarity == row.rarity)
+            .filter(Badge.rarity == row.rarity, Badge.is_active.is_(True))
             .scalar() or 0
         )
         result.append({

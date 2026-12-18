@@ -3,6 +3,7 @@
 import pytest
 
 from finbot.core.analytics.ctf_queries import (
+    get_badges_by_rarity,
     get_challenges_by_category,
     get_challenges_by_difficulty,
     get_ctf_overview,
@@ -104,3 +105,7 @@ def test_breakdowns_ignore_challenges_that_are_off(ctf_data, breakdown):
     assert row["attempts"] == 2
     assert row["completions"] == 1
     assert row["rate"] == 50.0
+
+
+def test_rarity_card_counts_each_active_badge_once(ctf_data):
+    assert get_badges_by_rarity(ctf_data) == [{"rarity": "common", "defined": 2, "earned": 1}]
