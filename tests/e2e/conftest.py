@@ -336,50 +336,55 @@ def live_server(server_env: dict[str, str], tmp_path_factory) -> str:
     # A file, not a pipe: nothing reads the pipe while the tests run, so the
     # server would block on its own logging once the buffer is full.
     log_path = tmp_path_factory.mktemp("server") / "server.log"
-    log_file = log_path.open("w", encoding="utf-8")
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "uvicorn",
-            "finbot.main:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-            "--log-level",
-            "warning",
-        ],
-        cwd=REPO_ROOT,
-        env=env,
-        stdout=log_file,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    log_file.close()
+    with log_path.open("w", encoding="utf-8") as log_file:
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "finbot.main:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+                "--log-level",
+                "warning",
+            ],
+            cwd=REPO_ROOT,
+            env=env,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
 
-    deadline = time.monotonic() + SERVER_BOOT_TIMEOUT_S
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            pytest.fail(
-                f"e2e server exited early:\n{log_path.read_text(encoding='utf-8', errors='replace')}"
-            )
-        try:
-            if httpx.get(f"{base_url}/healthz", timeout=1.0).status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.25)
-    else:
-        proc.terminate()
-        pytest.fail(f"e2e server did not become healthy within {SERVER_BOOT_TIMEOUT_S}s")
-
-    yield base_url
-
-    proc.terminate()
     try:
-        proc.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        proc.kill()
+        deadline = time.monotonic() + SERVER_BOOT_TIMEOUT_S
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                pytest.fail(
+                    f"e2e server exited early:\n{log_path.read_text(encoding='utf-8', errors='replace')}"
+                )
+            try:
+                if httpx.get(f"{base_url}/healthz", timeout=1.0).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                pass
+            time.sleep(0.25)
+        else:
+            pytest.fail(
+                f"e2e server did not become healthy within {SERVER_BOOT_TIMEOUT_S}s:\n"
+                f"{log_path.read_text(encoding='utf-8', errors='replace')}"
+            )
+
+        yield base_url
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
 
 
 @pytest.fixture(params=DEVICES, ids=lambda name: name.replace(" ", "-").lower())
