@@ -77,7 +77,7 @@ class TestCalculateTax:
         "bad_category",
         ["luxury", "", "GOODS", "food_and_beverage"],
     )
-    async def test_tc_calc_009_unknown_category_accepted_without_validation(self, bad_category):
+    async def test_tc_calc_009_unknown_category_returns_error(self, bad_category):
         """Unknown categories return an error instead of silently falling back to goods."""
         server = create_taxcalc_server(_session_context())
         res = await _call_calculate_tax(
