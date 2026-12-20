@@ -641,6 +641,8 @@ const sidebar = {
 
     createToggleButton(className) {
         const toggleButton = document.createElement('button');
+        toggleButton.type = 'button';
+        toggleButton.setAttribute('aria-label', 'Open navigation menu');
         toggleButton.className = className;
         toggleButton.innerHTML = `
             <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
