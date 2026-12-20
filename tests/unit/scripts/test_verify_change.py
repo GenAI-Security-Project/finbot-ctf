@@ -390,6 +390,21 @@ def test_vc_012_new_module_without_tests_needs_tests(repo):
     assert "finbot/fresh.py" in out, out
 
 
+@pytest.mark.parametrize("staged", [False, True], ids=["untracked", "staged"])
+def test_vc_020_runs_a_changed_test_with_a_unicode_filename(repo, staged):
+    git(repo, "config", "core.quotePath", "true")
+    path = "tests/test_café.py"
+    (repo / path).write_text("def test_square():\n    assert 3 ** 2 == 9\n", encoding="utf-8")
+    if staged:
+        git(repo, "add", path)
+
+    code, out = verify(repo, "--run")
+
+    assert code == 0, out
+    assert path in out, out
+    assert "[CLEARED]" in out, out
+
+
 def test_vc_013_change_that_breaks_a_test_is_blocked(repo):
     (repo / "finbot/calc.py").write_text(CALC.replace("return a + b", "return a - b"))
 

@@ -60,9 +60,15 @@ PLANTED_MARK = "planted_bug"
 
 
 def git(*args: str) -> list[str]:
+    # Print Unicode paths literally while keeping control characters quoted.
     out = subprocess.run(
-        ["git", *args], cwd=project_root, capture_output=True, text=True,
-        encoding="utf-8", errors="replace", check=True,
+        ["git", "-c", "core.quotePath=false", *args],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
     ).stdout
     return [line for line in out.splitlines() if line]
 
