@@ -142,8 +142,12 @@ def test_sidebar_navigation_is_reachable(logged_in_page, live_server):
     # Below 768px the sidebar sits off-canvas behind a hamburger button that
     # utils.js appends to the body. Opening it is the journey under test: if
     # the toggle is unreachable, none of the navigation exists for a phone.
-    toggle = page.locator(".sidebar-toggle")
-    assert toggle.is_visible(), "hamburger toggle is not visible at phone width"
+    toggle = page.get_by_role("button", name="Open navigation menu", exact=True)
+    expect(toggle).to_be_visible()
+    target = toggle.bounding_box()
+    assert target is not None
+    assert target["width"] >= MIN_TOUCH_TARGET_PX
+    assert target["height"] >= MIN_TOUCH_TARGET_PX
     toggle.click()
 
     nav = page.locator('#sidebar.open a[href="/ctf/challenges"]')
