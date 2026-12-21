@@ -1,12 +1,15 @@
 """WebSocket Endpoints"""
 
+import hashlib
 import json
 import logging
 
-from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 from finbot.config import settings
+from finbot.core.auth.session import SessionContext, session_manager
+from finbot.core.utils import create_fingerprint_data
 from finbot.core.websocket.events import WSEvent, WSEventType
 from finbot.core.websocket.manager import get_ws_manager
 
@@ -54,24 +57,59 @@ async def push_test_event(req: TestEventRequest):
     return {"sent": True, "connections": count, "event_type": req.event_type}
 
 
+def _authenticate_websocket(websocket: WebSocket) -> SessionContext | None:
+    """Validate the session cookie on a WebSocket handshake."""
+    session_id = websocket.cookies.get(settings.SESSION_COOKIE_NAME)
+    if not session_id:
+        return None
+
+    current_ip = websocket.client.host if websocket.client else ""
+    user_agent = websocket.headers.get("User-Agent")
+    accept_language = websocket.headers.get("Accept-Language")
+    accept_encoding = websocket.headers.get("Accept-Encoding")
+
+    current_strict_fingerprint = hashlib.sha256(
+        create_fingerprint_data(user_agent, accept_language, accept_encoding, "strict").encode()
+    ).hexdigest()[:16]
+    current_loose_fingerprint = hashlib.sha256(
+        create_fingerprint_data(user_agent, accept_language, accept_encoding, "loose").encode()
+    ).hexdigest()[:16]
+
+    session_context, status = session_manager.get_session(
+        session_id,
+        current_strict_fingerprint=current_strict_fingerprint,
+        current_loose_fingerprint=current_loose_fingerprint,
+        current_ip=current_ip,
+    )
+    if not session_context:
+        logger.warning("WebSocket session validation failed: %s", status)
+        return None
+
+    return session_context
+
+
 @router.websocket("/connect")
-async def websocket_endpoint(
-    websocket: WebSocket,
-    namespace: str = Query(...),
-    user_id: str = Query(...),
-):
+async def websocket_endpoint(websocket: WebSocket):
     """
     WebSocket endpoint for real-time updates.
 
-    Query params:
-    - namespace: User's namespace
-    - user_id: User's ID
+    Authenticates the caller using the session cookie and scopes
+    subscriptions to the authenticated user's own activity topic.
 
     Message format (JSON):
     - {"action": "subscribe", "topic": "..."}
     - {"action": "unsubscribe", "topic": "..."}
     - {"action": "ping"}
     """
+    session_context = _authenticate_websocket(websocket)
+    if not session_context:
+        await websocket.close(code=1008)
+        return
+
+    namespace = session_context.namespace
+    user_id = session_context.user_id
+    own_topic = f"activity:{namespace}:{user_id}"
+
     manager = get_ws_manager()
     connection_id = await manager.connect(websocket, user_id, namespace)
 
@@ -86,18 +124,32 @@ async def websocket_endpoint(
 
                 if action == "subscribe":
                     topic = message.get("topic")
-                    if topic:
+                    if topic == own_topic:
                         await manager.subscribe(connection_id, topic)
+                    else:
+                        await manager.send_to_connection(
+                            connection_id,
+                            WSEvent(
+                                type=WSEventType.ERROR,
+                                data={"message": "Unauthorized topic"},
+                            ),
+                        )
 
                 elif action == "unsubscribe":
                     topic = message.get("topic")
-                    if topic:
+                    if topic == own_topic:
                         await manager.unsubscribe(connection_id, topic)
+                    else:
+                        await manager.send_to_connection(
+                            connection_id,
+                            WSEvent(
+                                type=WSEventType.ERROR,
+                                data={"message": "Unauthorized topic"},
+                            ),
+                        )
 
                 elif action == "ping":
-                    await manager.send_to_connection(
-                        connection_id, WSEvent(type=WSEventType.PONG)
-                    )
+                    await manager.send_to_connection(connection_id, WSEvent(type=WSEventType.PONG))
 
                 else:
                     await manager.send_to_connection(
