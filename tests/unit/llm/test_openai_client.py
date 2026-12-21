@@ -44,6 +44,7 @@ import pytest
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from finbot.config import Settings
 from finbot.core.llm.openai_client import OpenAIClient
 from finbot.core.data.models import LLMRequest
 
@@ -88,6 +89,24 @@ async def test_workflow_omits_temperature_for_reasoning_model(mock_openai_settin
     assert response.success
     create.assert_awaited_once()
     assert create.call_args.kwargs["model"] == model
+    assert "temperature" not in create.call_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_workflow_uses_supported_default_model(mock_openai_settings, monkeypatch):
+    monkeypatch.delenv("LLM_DEFAULT_MODEL", raising=False)
+    defaults = Settings(_env_file=None)
+    mock_openai_settings.LLM_DEFAULT_MODEL = defaults.LLM_DEFAULT_MODEL
+    with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_client:
+        create = AsyncMock(return_value=MagicMock(id="response_1", output=[], output_text="Ready."))
+        mock_client.return_value.responses.create = create
+        response = await OpenAIClient().chat(
+            LLMRequest(messages=[{"role": "user", "content": "Hello"}])
+        )
+
+    assert response.success
+    create.assert_awaited_once()
+    assert create.call_args.kwargs["model"] == "gpt-6-luna"
     assert "temperature" not in create.call_args.kwargs
 
 
