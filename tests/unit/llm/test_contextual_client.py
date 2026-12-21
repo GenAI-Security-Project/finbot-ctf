@@ -851,7 +851,7 @@ async def test_full_response_content_emitted_to_event_bus():
         "Bug confirmed: full LLM response including sensitive financial data "
         "is stored in the Redis event stream via response_content."
     )
-
+    
 # ============================================================================
 # LLM-CTX-ERR-001: Event Emission Failure Resilience
 # ============================================================================
@@ -993,6 +993,7 @@ async def test_concurrent_client_access():
             assert all(r.success for r in responses)
             # The counter must have been incremented for all 5 calls, not just some of them
             assert client.call_count == 5
+
 
 
 # ============================================================================
@@ -1322,3 +1323,5 @@ def test_google_sheets_integration_verification():
 
     except Exception as e:
         pytest.fail(f"Google Sheets verification failed: {e}")
+
+
