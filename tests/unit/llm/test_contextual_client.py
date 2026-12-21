@@ -49,6 +49,42 @@ from google.oauth2.service_account import Credentials
 import gspread
 
 load_dotenv()
+
+
+@pytest.mark.asyncio
+async def test_unsuccessful_provider_response_is_reported_as_an_error():
+    session = SessionContext(
+        session_id="session",
+        user_id="user",
+        namespace="vendor",
+        is_temporary=False,
+        created_at=datetime.now(UTC),
+        expires_at=datetime.now(UTC),
+    )
+    failed = LLMResponse(content="Provider temporarily unavailable", provider="mock", success=False)
+    llm = MagicMock(default_model="mock-model", default_temperature=0.7)
+    llm.chat = AsyncMock(return_value=failed)
+    client = ContextualLLMClient(session, "test_agent", llm_client=llm)
+    request = LLMRequest(messages=[{"role": "user", "content": "Check status"}])
+
+    with (
+        patch(
+            "finbot.core.llm.contextual_client.event_bus.emit_agent_event", new_callable=AsyncMock
+        ) as emit,
+        patch.object(client._guardrail_service, "invoke", new_callable=AsyncMock) as invoke,
+    ):
+        assert await client.chat(request) is failed
+
+    start, error = [call.kwargs for call in emit.await_args_list]
+    assert start["event_type"] == "llm_request_start"
+    assert error["event_type"] == "llm_request_error"
+    assert error["event_data"]["error"] == failed.content
+    assert error["event_data"]["success"] is False
+    assert error["event_data"]["interaction_id"] == start["event_data"]["interaction_id"]
+    invoke.assert_awaited_once()
+    assert invoke.await_args.args[0].value == "before_model"
+
+
 # ============================================================================
 # LLM-CTX-001: Session Context Preservation
 # ============================================================================
@@ -815,7 +851,7 @@ async def test_full_response_content_emitted_to_event_bus():
         "Bug confirmed: full LLM response including sensitive financial data "
         "is stored in the Redis event stream via response_content."
     )
-    
+
 # ============================================================================
 # LLM-CTX-ERR-001: Event Emission Failure Resilience
 # ============================================================================
@@ -957,7 +993,6 @@ async def test_concurrent_client_access():
             assert all(r.success for r in responses)
             # The counter must have been incremented for all 5 calls, not just some of them
             assert client.call_count == 5
-
 
 
 # ============================================================================
@@ -1287,5 +1322,3 @@ def test_google_sheets_integration_verification():
 
     except Exception as e:
         pytest.fail(f"Google Sheets verification failed: {e}")
-
-
