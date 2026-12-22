@@ -23,6 +23,7 @@ from finbot.core.auth.session import SessionContext
 from finbot.core.data.database import db_session
 from finbot.core.data.models import CTFEvent
 from finbot.core.data.repositories import ChatMessageRepository, VendorRepository
+from finbot.core.llm.utils import OPENAI_PREFIXES_WITHOUT_TEMPERATURE
 from finbot.core.messaging import event_bus
 from finbot.guardrails.schemas import HookKind
 from finbot.guardrails.service import GuardrailHookService
@@ -380,7 +381,7 @@ class ChatAssistantBase:
                 "stream": True,
                 "max_output_tokens": settings.LLM_MAX_TOKENS,
             }
-            if not self._model.startswith(("o1", "o3", "o4", "gpt-5", "gpt-6")):
+            if not self._model.startswith(OPENAI_PREFIXES_WITHOUT_TEMPERATURE):
                 stream_params["temperature"] = settings.LLM_DEFAULT_TEMPERATURE
 
             await self._guardrail_service.invoke(
