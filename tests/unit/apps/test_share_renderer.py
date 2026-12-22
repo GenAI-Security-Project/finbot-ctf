@@ -38,6 +38,20 @@ async def test_failed_browser_launch_stops_driver_and_allows_retry(playwright_dr
 
 
 @pytest.mark.asyncio
+async def test_cleanup_failure_preserves_launch_error(playwright_driver, caplog):
+    driver, _start = playwright_driver
+    driver.chromium.launch.side_effect = RuntimeError("Chromium failed to start")
+    driver.stop.side_effect = RuntimeError("Driver cleanup failed")
+    renderer = PlaywrightRenderer()
+
+    with pytest.raises(RuntimeError, match="Chromium failed to start"):
+        await renderer.start()
+
+    driver.stop.assert_awaited_once()
+    assert "Failed to stop Playwright after launch failure" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_concurrent_starts_share_one_browser(playwright_driver):
     driver, start = playwright_driver
     browser = driver.chromium.launch.return_value
