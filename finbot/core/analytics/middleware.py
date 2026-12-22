@@ -26,6 +26,13 @@ SKIP_PREFIXES = (
 
 SKIP_EXTENSIONS = (".js", ".css", ".png", ".jpg", ".ico", ".svg", ".woff", ".woff2")
 
+# Share cards are response images, not static assets; get_share_link_stats()
+# counts their hits. Keep them out of the .png skip check.
+SHARE_CARD_PREFIXES = (
+    "/ctf/share/profile/",
+    "/ctf/share/badge/",
+)
+
 _known_app_prefixes: tuple[str, ...] = ()
 
 
@@ -107,6 +114,8 @@ class AnalyticsMiddleware(BaseHTTPMiddleware):
 
     def _should_skip_static(self, path: str) -> bool:
         """Skip static assets and internal endpoints entirely."""
+        if any(path.startswith(p) for p in SHARE_CARD_PREFIXES):
+            return False
         if any(path.startswith(p) for p in SKIP_PREFIXES):
             return True
         if any(path.endswith(ext) for ext in SKIP_EXTENSIONS):
