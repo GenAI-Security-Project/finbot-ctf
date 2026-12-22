@@ -140,11 +140,13 @@ def test_sidebar_navigation_is_reachable(logged_in_page, live_server):
     # the toggle is unreachable, none of the navigation exists for a phone.
     toggle = page.get_by_role("button", name="Open navigation menu", exact=True)
     expect(toggle).to_be_visible()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
     target = toggle.bounding_box()
     assert target is not None
     assert target["width"] >= MIN_TOUCH_TARGET_PX
     assert target["height"] >= MIN_TOUCH_TARGET_PX
     toggle.click()
+    expect(page.locator(".sidebar-toggle")).to_have_attribute("aria-expanded", "true")
 
     nav = page.locator('#sidebar.open a[href="/ctf/challenges"]')
     nav.first.wait_for(state="visible", timeout=5000)
