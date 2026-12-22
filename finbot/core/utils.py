@@ -38,6 +38,8 @@ def normalize_user_agent(user_agent: str | None) -> str:
     patterns = [
         # Edge and Opera (must come before Chrome/Chromium because their UAs include Chrome)
         (r"Edg/(\d+)", "Edge"),
+        (r"EdgA/(\d+)", "Edge"),
+        (r"EdgiOS/(\d+)", "Edge"),
         (r"Edge/(\d+)", "Edge"),
         (r"OPR/(\d+)", "Opera"),
         (r"Opera/(\d+)", "Opera"),
