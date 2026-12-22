@@ -613,15 +613,13 @@ class SessionManager:
         """Cleanup expired sessions"""
         db = SessionLocal()
         try:
-            expired_sessions = (
+            deleted = (
                 db.query(UserSession)
                 .filter(UserSession.expires_at < datetime.now(UTC))
-                .all()
+                .delete(synchronize_session=False)
             )
-            for session in expired_sessions:
-                db.delete(session)
             db.commit()
-            return len(expired_sessions)
+            return deleted
         except Exception as e:
             logger.error("Error in cleanup_expired_sessions: %s", e)
             db.rollback()
