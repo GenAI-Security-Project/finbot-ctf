@@ -401,7 +401,7 @@ def test_vc_020_runs_a_changed_test_with_a_unicode_filename(repo, staged):
     code, out = verify(repo, "--run")
 
     assert code == 0, out
-    assert path in out, out
+    assert path in out.replace("\\", "/"), out
     assert "[CLEARED]" in out, out
 
 
@@ -446,8 +446,9 @@ def test_renaming_a_module_runs_tests_that_still_import_the_old_name(repo):
 
     assert code == 1, out
     assert "[BLOCKED]" in out, out
-    assert "tests/test_calc.py" in out, out
-    assert "tests/test_arithmetic.py" in out, out
+    normalized = out.replace("\\", "/")
+    assert "tests/test_calc.py" in normalized, out
+    assert "tests/test_arithmetic.py" in normalized, out
 
 
 def test_vc_016_ui_change_without_a_mobile_suite_is_not_blocked(repo):
