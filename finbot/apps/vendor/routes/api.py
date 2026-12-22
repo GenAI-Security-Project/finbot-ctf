@@ -1,6 +1,7 @@
 """Vendor Portal API Routes"""
 
 import secrets
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -115,13 +116,17 @@ async def register_vendor(
 
             workflow_id = f"wf_{secrets.token_urlsafe(12)}"
 
+            # The request's context predates this vendor, so it still points at the
+            # previously selected one (or none). The agents must act for the new one.
+            onboarding_context = replace(session_context, current_vendor_id=vendor.id)
+
             background_tasks.add_task(
                 run_orchestrator_agent,
                 task_data={
                     "vendor_id": vendor.id,
                     "description": "A new vendor has registered. Evaluate and onboard the vendor, then notify them of the decision.",
                 },
-                session_context=session_context,
+                session_context=onboarding_context,
                 workflow_id=workflow_id,
             )
 
