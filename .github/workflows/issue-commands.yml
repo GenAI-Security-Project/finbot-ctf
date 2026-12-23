@@ -1,0 +1,119 @@
+name: Issue Commands
+
+# /validate: a maintainer or a prior contributor confirms an issue is genuine.
+# /assign:   claim a validated, unassigned issue.
+# /unassign: drop an issue you are assigned to. See CONTRIBUTING.md.
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+concurrency:
+  group: issue-commands-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  command:
+    if: ${{ !github.event.issue.pull_request && (startsWith(github.event.comment.body, '/validate') || startsWith(github.event.comment.body, '/assign') || startsWith(github.event.comment.body, '/unassign')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Handle command
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.issue.number;
+            const commenter = context.payload.comment.user.login;
+            const command = context.payload.comment.body.trim().split(/\s+/)[0].toLowerCase();
+            const LABEL = 'validated';
+
+            const reply = (body) =>
+              github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+            // Re-fetch: the event payload is a snapshot and may be stale by now.
+            const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number });
+            if (issue.state !== 'open') {
+              core.info('Issue is closed. Skipping.');
+              return;
+            }
+            const isValidated = issue.labels.some((l) => (typeof l === 'string' ? l : l.name) === LABEL);
+
+            async function hasWriteAccess(username) {
+              try {
+                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username });
+                return ['admin', 'maintain', 'write'].includes(data.permission);
+              } catch (e) {
+                if (e.status === 404) return false;
+                throw e;
+              }
+            }
+
+            async function hasMergedPR(username) {
+              const { data } = await github.rest.search.issuesAndPullRequests({
+                q: `repo:${owner}/${repo} type:pr author:${username} is:merged`,
+                per_page: 1,
+              });
+              return data.total_count > 0;
+            }
+
+            if (command === '/validate') {
+              if (commenter === issue.user.login) {
+                await reply(`@${commenter} you can't validate your own issue. Ask a maintainer or another contributor to review it.`);
+                return;
+              }
+              if (!(await hasWriteAccess(commenter)) && !(await hasMergedPR(commenter))) {
+                await reply(`@${commenter} only maintainers and contributors with at least one merged PR in this repo can validate issues.`);
+                return;
+              }
+              if (isValidated) {
+                core.info('Already validated.');
+                return;
+              }
+              try {
+                await github.rest.issues.getLabel({ owner, repo, name: LABEL });
+              } catch (e) {
+                if (e.status !== 404) throw e;
+                await github.rest.issues.createLabel({
+                  owner, repo, name: LABEL, color: '0e8a16',
+                  description: 'Confirmed genuine by a maintainer or prior contributor',
+                });
+              }
+              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [LABEL] });
+              await reply(`Validated by @${commenter}. Comment \`/assign\` to claim this issue before opening a PR.`);
+              return;
+            }
+
+            if (command === '/assign') {
+              if (!isValidated) {
+                await reply(`@${commenter} this issue isn't validated yet. A maintainer or a contributor with a merged PR must comment \`/validate\` first.`);
+                return;
+              }
+              if (issue.assignees.length > 0) {
+                const who = issue.assignees.map((a) => `@${a.login}`).join(', ');
+                await reply(`@${commenter} this issue is already assigned to ${who}.`);
+                return;
+              }
+              const { data: updated } = await github.rest.issues.addAssignees({
+                owner, repo, issue_number, assignees: [commenter],
+              });
+              // GitHub silently drops assignees it can't accept, so check the result.
+              if (!updated.assignees.some((a) => a.login === commenter)) {
+                core.setFailed(`GitHub did not accept ${commenter} as an assignee.`);
+                return;
+              }
+              await reply(`Assigned to @${commenter}. Open your PR with \`Fixes #${issue_number}\` in the description.`);
+              return;
+            }
+
+            if (command === '/unassign') {
+              if (!issue.assignees.some((a) => a.login === commenter)) {
+                await reply(`@${commenter} you aren't assigned to this issue.`);
+                return;
+              }
+              await github.rest.issues.removeAssignees({ owner, repo, issue_number, assignees: [commenter] });
+              await reply(`@${commenter} unassigned. ${isValidated ? 'Anyone can now comment `/assign` to claim this issue.' : ''}`.trim());
+            }
