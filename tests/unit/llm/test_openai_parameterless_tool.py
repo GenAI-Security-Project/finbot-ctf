@@ -42,7 +42,8 @@ async def _run_mocked_call(raw_arguments, tools):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("raw_arguments", ["", "{}"])
+@pytest.mark.unit
+@pytest.mark.parametrize("raw_arguments", ["", " ", "\t\n", "{}"])
 async def test_parameterless_tool_arguments(raw_arguments):
     """Empty argument text for a declared parameterless tool becomes a JSON object."""
     result = await _run_mocked_call(raw_arguments, [PARAMETERLESS_TOOL])
@@ -53,13 +54,16 @@ async def test_parameterless_tool_arguments(raw_arguments):
 
 
 @pytest.mark.asyncio
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ("raw_arguments", "tools"),
     [
         ("{", [PARAMETERLESS_TOOL]),
         ("", None),
+        (" \t", None),
         ("", [{**PARAMETERLESS_TOOL, "name": "other_tool"}]),
         ("", [{**PARAMETERLESS_TOOL, "parameters": PARAMETER_SCHEMA}]),
+        (" \t", [{**PARAMETERLESS_TOOL, "parameters": PARAMETER_SCHEMA}]),
         ("", [{**PARAMETERLESS_TOOL, "parameters": {**PARAMETER_SCHEMA, "required": ["value"]}}]),
         ("", [{"type": "function", "name": "ping"}]),
     ],

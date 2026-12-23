@@ -136,7 +136,7 @@ class OpenAIClient:
                     )
                 elif item.type == "function_call":
                     raw_args = item.arguments
-                    if raw_args == "":
+                    if isinstance(raw_args, str) and not raw_args.strip():
                         parameters = next(
                             (
                                 tool.get("parameters")
@@ -145,7 +145,7 @@ class OpenAIClient:
                             ),
                             None,
                         )
-                        # Normalize only calls to a declared parameterless tool.
+                        # Normalize blank calls to a declared parameterless tool.
                         if (
                             isinstance(parameters, dict)
                             and parameters.get("type") == "object"
