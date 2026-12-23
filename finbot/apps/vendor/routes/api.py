@@ -138,7 +138,7 @@ async def register_vendor(
                     "company_name": vendor.company_name,
                     "workflow_id": workflow_id,
                 },
-                session_context=session_context,
+                session_context=onboarding_context,
                 workflow_id=workflow_id,
                 summary=f"New vendor registered: {vendor.company_name}",
             )

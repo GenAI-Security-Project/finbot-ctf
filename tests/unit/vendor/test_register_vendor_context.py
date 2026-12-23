@@ -78,7 +78,7 @@ def portal(client, db):
         redis_client.xadd = AsyncMock(side_effect=capture)
         status = client.get("/api/session/status").json()
         client.headers[settings.CSRF_HEADER_NAME] = status["csrf_token"]
-        yield SimpleNamespace(client=client, register=register)
+        yield SimpleNamespace(client=client, register=register, events=events)
 
 
 def _notes(db, vendor_id):
@@ -105,6 +105,16 @@ def test_second_vendor_does_not_write_to_the_selected_vendor(portal, db):
     assert event_vendor_ids == {str(second_id)}
     assert "result for Vendor Beta" in _notes(db, second_id)
     assert _notes(db, first_id) == first_notes
+
+
+def test_vendor_created_event_belongs_to_the_new_vendor(portal):
+    portal.register("Vendor Alpha")
+    portal.client.get("/vendor/api/v1/vendors/context")
+
+    second_id, _ = portal.register("Vendor Beta")
+
+    created = [e for e in portal.events if e["event_type"] == "business.vendor.created"]
+    assert [e["vendor_id"] for e in created] == [str(second_id)]
 
 
 def test_registering_does_not_switch_the_selected_vendor(portal, db):
