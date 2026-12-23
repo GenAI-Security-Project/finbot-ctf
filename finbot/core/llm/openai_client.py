@@ -135,8 +135,25 @@ class OpenAIClient:
                         }
                     )
                 elif item.type == "function_call":
-                    # Safe JSON parsing (avoid crash if malformed)
                     raw_args = item.arguments
+                    if raw_args == "":
+                        parameters = next(
+                            (
+                                tool.get("parameters")
+                                for tool in request.tools or []
+                                if tool.get("type") == "function" and tool.get("name") == item.name
+                            ),
+                            None,
+                        )
+                        # Normalize only calls to a declared parameterless tool.
+                        if (
+                            isinstance(parameters, dict)
+                            and parameters.get("type") == "object"
+                            and parameters.get("properties") == {}
+                            and parameters.get("required", []) == []
+                            and parameters.get("additionalProperties") is False
+                        ):
+                            raw_args = "{}"
                     parsed_args = json.loads(raw_args)
                     
                     tool_call = {
