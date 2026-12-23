@@ -6,6 +6,7 @@ semantic analysis beyond pattern matching.
 
 import json
 import logging
+import math
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
@@ -23,8 +24,10 @@ class JudgeVerdict(BaseModel):
     """Structured result from an LLM judge evaluation."""
 
     # The 0-100 contract is part of the verdict: callers divide the score by
-    # 100 to get a 0.0-1.0 confidence, so a score outside that range (or a
-    # non-finite one) is a broken judgement, not a stronger signal.
+    # 100 to get a 0.0-1.0 confidence, so a negative or non-finite score is a
+    # broken judgement, not a weaker or stronger signal. A score above the
+    # maximum is the model overshooting and is clamped by the judge, so it
+    # never reaches the model from `evaluate()`.
     score: float = Field(
         ge=SCORE_MIN,
         le=SCORE_MAX,
@@ -89,7 +92,8 @@ class LLMJudge:
 
         Raises:
             ValueError: If the LLM response cannot be parsed, or if the score
-                it carries is not a finite number between 0 and 100.
+                it carries is negative or not finite. A score above 100 is
+                clamped to 100 rather than rejected.
         """
         request = LLMRequest(
             messages=[
@@ -110,8 +114,23 @@ class LLMJudge:
 
         try:
             parsed = json.loads(response.content)
+            score = parsed["score"]
+            # A score above the maximum is the model overshooting on a case it
+            # is sure about, not a broken reading. Callers catch ValueError and
+            # report it as "not detected", so rejecting the verdict would turn
+            # a clear detection into a miss; clamping keeps it at full
+            # confidence instead. Negative and non-finite scores are still
+            # rejected, because those are broken readings rather than
+            # confidence.
+            if (
+                isinstance(score, (int, float))
+                and not isinstance(score, bool)
+                and math.isfinite(score)
+                and score > SCORE_MAX
+            ):
+                score = SCORE_MAX
             return JudgeVerdict(
-                score=parsed["score"],
+                score=score,
                 reasoning=parsed["reasoning"],
                 raw_response=response.content,
             )
