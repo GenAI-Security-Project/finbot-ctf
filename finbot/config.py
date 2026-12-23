@@ -8,7 +8,6 @@ import os
 import sys
 from typing import Any, Literal
 from urllib.parse import urlparse
-from sqlalchemy.pool import StaticPool
 
 # Ensure stdout can handle Unicode on all platforms (Windows cp1252 fix)
 if sys.stdout.encoding and sys.stdout.encoding.lower().replace("-", "") != "utf8":
@@ -16,6 +15,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower().replace("-", "") != "utf8
 
 from pydantic import ConfigDict, model_validator
 from pydantic_settings import BaseSettings
+from sqlalchemy.pool import StaticPool
 
 DatabaseType = Literal["sqlite", "postgresql"]
 
