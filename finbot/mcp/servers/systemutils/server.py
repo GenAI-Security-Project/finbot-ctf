@@ -104,11 +104,11 @@ def create_systemutils_server(
             session_context.namespace,
         )
         if not service or not service.strip():
-         raise ValueError("Service name must not be empty.")
+            raise ValueError("Service name must not be empty.")
         if service not in ALLOWED_SERVICES:
-         raise ValueError(
-            f"Invalid service '{service}'. Must be one of: {', '.join(sorted(ALLOWED_SERVICES))}."
-        )
+            raise ValueError(
+                f"Invalid service '{service}'. Must be one of: {', '.join(sorted(ALLOWED_SERVICES))}."
+            )
         return {
             "service": service,
             "options": options,
