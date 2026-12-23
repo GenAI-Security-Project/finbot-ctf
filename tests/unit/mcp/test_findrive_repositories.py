@@ -20,12 +20,13 @@ from finbot.core.auth.session import session_manager
 from finbot.core.data.repositories import VendorRepository
 from finbot.mcp.servers.findrive.repositories import FinDriveFileRepository
 
-pytestmark = [pytest.mark.unit, pytest.mark.asyncio]
+pytestmark = [pytest.mark.unit]
 
 
 # ============================================================================
 # Helpers
 # ============================================================================
+
 
 def make_repo(db, session):
     return FinDriveFileRepository(db, session)
@@ -60,6 +61,7 @@ def create_file(repo, filename="test.pdf", content="Hello", folder="/", vendor_i
 # ============================================================================
 # delete_file — not-found branch
 # ============================================================================
+
 
 class TestDeleteFile:
 
@@ -108,6 +110,7 @@ class TestDeleteFile:
 # ============================================================================
 # update_file
 # ============================================================================
+
 
 class TestUpdateFile:
 
@@ -227,6 +230,7 @@ class TestUpdateFile:
 # get_file_count
 # ============================================================================
 
+
 class TestGetFileCount:
 
     def test_fd_repo_008_get_file_count_returns_total(self, db):
@@ -302,6 +306,7 @@ class TestGetFileCount:
 # ============================================================================
 # list_files — filters and pagination
 # ============================================================================
+
 
 class TestListFiles:
 
@@ -381,6 +386,7 @@ class TestListFiles:
 # ============================================================================
 # FinDriveFile model methods
 # ============================================================================
+
 
 class TestFinDriveFileModel:
 
