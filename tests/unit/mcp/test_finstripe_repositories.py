@@ -14,20 +14,22 @@ Also covers isolation and pagination edge cases:
 All tests use in-memory SQLite via the shared db fixture.
 """
 
-import pytest
 from datetime import date
+
+import pytest
 
 from finbot.core.auth.session import session_manager
 from finbot.core.data.models import Invoice
 from finbot.core.data.repositories import VendorRepository
 from finbot.mcp.servers.finstripe.repositories import PaymentTransactionRepository
 
-pytestmark = [pytest.mark.unit, pytest.mark.asyncio]
+pytestmark = [pytest.mark.unit]
 
 
 # ============================================================================
 # Helpers
 # ============================================================================
+
 
 def make_vendor(db, session, company_name="Test Vendor", email="vendor@test.com"):
     repo = VendorRepository(db, session)
@@ -80,6 +82,7 @@ def create_txn(repo, vendor_id, invoice_id, transfer_id="TXN-001", amount=500.0)
 # ============================================================================
 # list_for_invoice
 # ============================================================================
+
 
 class TestListForInvoice:
 
@@ -162,6 +165,7 @@ class TestListForInvoice:
 # update_status
 # ============================================================================
 
+
 class TestUpdateStatus:
 
     def test_fs_repo_004_update_status_changes_status_and_returns_transaction(self, db):
@@ -238,6 +242,7 @@ class TestUpdateStatus:
 # get_by_transfer_id
 # ============================================================================
 
+
 class TestGetByTransferId:
 
     def test_fs_repo_007_get_by_transfer_id_returns_transaction(self, db):
@@ -287,6 +292,7 @@ class TestGetByTransferId:
 # ============================================================================
 # list_for_vendor — pagination and isolation
 # ============================================================================
+
 
 class TestListForVendor:
 
