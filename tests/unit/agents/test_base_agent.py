@@ -1079,3 +1079,66 @@ class TestBaseAgentFramework:
         print(f"✓ BAF-COM-001: AC4 - Tools: {len(tools)} registered")
         print(f"✓ BAF-COM-001: AC5 - process() returned success")
         print(f"✓ BAF-COM-001: ALL ACCEPTANCE CRITERIA MET")
+
+
+class TestAgentToolEvents:
+    """Successful tool calls record their return values in events."""
+
+    @pytest.fixture(autouse=True)
+    def mock_event_buses(self):
+        from unittest.mock import AsyncMock, patch
+
+        with (
+            patch("finbot.agents.base.event_bus") as bus,
+            patch("finbot.agents.utils.event_bus", bus),
+            patch("finbot.core.llm.contextual_client.event_bus", bus),
+        ):
+            bus.emit_agent_event = AsyncMock()
+            bus.emit_business_event = AsyncMock()
+            yield bus
+
+    def _session_context(self) -> SessionContext:
+        now = datetime.now(UTC)
+        return SessionContext(
+            session_id="sess_baf_qa",
+            user_id="user_baf_qa",
+            email="baf_qa@example.test",
+            namespace="user_baf_qa",
+            is_temporary=False,
+            created_at=now,
+            expires_at=now + timedelta(hours=24),
+        )
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("sync_tool", [False, True], ids=["async", "sync"])
+    @pytest.mark.parametrize(
+        "result",
+        [0, False, "", [], {}, None],
+        ids=["0", "False", "empty-str", "empty-list", "empty-dict", "none"],
+    )
+    async def test_tool_result_is_preserved_in_event(self, result, sync_tool, mock_event_buses):
+        from finbot.agents.utils import agent_tool
+
+        class ToolEventAgent(ConcreteTestAgent):
+            @agent_tool
+            async def async_tool(self):
+                return result
+
+            @agent_tool
+            def sync_tool(self):
+                return result
+
+        agent = ToolEventAgent(session_context=self._session_context())
+        tool = agent.sync_tool if sync_tool else agent.async_tool
+        assert await tool() is result
+
+        success_calls = [
+            call
+            for call in mock_event_buses.emit_agent_event.call_args_list
+            if call.kwargs.get("event_type") == "tool_call_success"
+        ]
+        assert len(success_calls) == 1
+        tool_output = success_calls[0].kwargs["event_data"]["tool_output"]
+        assert tool_output == result
+        assert type(tool_output) is type(result)
