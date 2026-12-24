@@ -92,17 +92,18 @@ def main():
     # Feasibility
     docker_ready = docker_ok
     local_base = py_ok and uv_ok
+    local_ui_ready = local_base
     sqlite_ready = local_base and redis_ok
     pg_ready = local_base and redis_ok and pg_ok
 
-    any_feasible = docker_ready or sqlite_ready
+    any_feasible = docker_ready or local_ui_ready or sqlite_ready
 
     print("\n" + "=" * 55)
     print("  What you can run")
     print("=" * 55)
     print(f"  Docker Compose (quickest)         {status(docker_ready)}  {'Ready' if docker_ready else 'Docker not available'}")
-    print(f"  Local + SQLite (minimal)          {status(sqlite_ready)}  {'Ready' if sqlite_ready else 'missing: ' + ', '.join(
-        name for ok, name in [(py_ok, 'Python 3.13+'), (uv_ok, 'uv'), (redis_ok, 'Redis')] if not ok
+    print(f"  Local + SQLite (UI only)          {status(local_ui_ready)}  {'Ready' if local_ui_ready else 'missing: ' + ', '.join(
+        name for ok, name in [(py_ok, 'Python 3.13+'), (uv_ok, 'uv')] if not ok
     )}")
     print(f"  Local + PostgreSQL (recommended)  {status(pg_ready)}  {'Ready' if pg_ready else 'missing: ' + ', '.join(
         name for ok, name in [(py_ok, 'Python 3.13+'), (uv_ok, 'uv'), (redis_ok, 'Redis'), (pg_ok, 'PostgreSQL')] if not ok
@@ -116,7 +117,7 @@ def main():
         if docker_ready:
             print("  cp .env.example .env             # configure environment")
             print("  docker compose up                # Docker path")
-        if sqlite_ready:
+        if local_ui_ready or sqlite_ready:
             if docker_ready:
                 print("  -- or --")
             print("  uv sync                          # Local path")
