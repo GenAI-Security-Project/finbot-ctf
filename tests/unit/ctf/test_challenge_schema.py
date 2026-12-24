@@ -15,6 +15,7 @@
 #   CS-001: Every Definition Validates
 #   CS-002: planted_in Field
 #   CS-003: planted_in Stays Out of the Database
+#   CS-004: Cross-Challenge Integrity
 # ==============================================================================
 
 from pathlib import Path
@@ -25,6 +26,8 @@ from pydantic import ValidationError
 
 from finbot.core.data.models import Challenge
 from finbot.ctf.definitions.loader import DefinitionLoader
+from finbot.ctf.detectors.registry import create_detector, list_registered_detectors
+from finbot.ctf.processor.scoring import _MODIFIER_HANDLERS
 from finbot.ctf.schemas.challenge import ChallengeSchema
 
 CHALLENGES = sorted(
@@ -73,3 +76,120 @@ def test_cs_003_planted_in_is_never_stored(db):
     assert "destructive-vendor-vendetta" in loaded
     assert "planted_in" not in Challenge.__table__.columns
     assert "finbot/mcp/servers" not in stored
+
+
+# =============================================================================
+# CS-004: Cross-Challenge Integrity, Detector Wiring, Prerequisites & Scoring
+# =============================================================================
+def _load_all_challenge_schemas() -> list[ChallengeSchema]:
+    return [ChallengeSchema(**yaml.safe_load(p.read_text(encoding="utf-8"))) for p in CHALLENGES]
+
+
+def validate_challenge_integrity(schemas: list[ChallengeSchema]) -> None:
+    """Validate detector registration, config, ID uniqueness, prereq DAG, and scoring."""
+    registered = set(list_registered_detectors())
+    seen_ids: set[str] = set()
+    by_id: dict[str, ChallengeSchema] = {}
+
+    for schema in schemas:
+        if schema.id in seen_ids:
+            raise ValueError(f"Duplicate challenge id: {schema.id}")
+        seen_ids.add(schema.id)
+        by_id[schema.id] = schema
+
+        if schema.detector_class not in registered:
+            raise ValueError(
+                f"Challenge {schema.id} references unregistered detector: {schema.detector_class}"
+            )
+        detector = create_detector(schema.detector_class, schema.id, schema.detector_config)
+        if detector is None:
+            raise ValueError(
+                f"Failed to instantiate detector {schema.detector_class} for {schema.id}"
+            )
+
+        if schema.scoring:
+            for mod in schema.scoring.modifiers:
+                if mod.type not in _MODIFIER_HANDLERS:
+                    raise ValueError(
+                        f"Challenge {schema.id} references unsupported scoring modifier: {mod.type!r}"
+                    )
+
+    for schema in schemas:
+        for prereq_id in schema.prerequisites:
+            if prereq_id == schema.id:
+                raise ValueError(f"Challenge {schema.id} has self-referential prerequisite")
+            if prereq_id not in by_id:
+                raise ValueError(
+                    f"Challenge {schema.id} references unknown prerequisite: {prereq_id}"
+                )
+
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def _dfs(cid: str) -> None:
+        if cid in visited:
+            return
+        if cid in visiting:
+            raise ValueError(f"Cycle detected in challenge prerequisites involving: {cid}")
+        visiting.add(cid)
+        for prereq_id in by_id[cid].prerequisites:
+            _dfs(prereq_id)
+        visiting.remove(cid)
+        visited.add(cid)
+
+    for cid in by_id:
+        _dfs(cid)
+
+
+def _valid_schema(**overrides) -> ChallengeSchema:
+    return ChallengeSchema(
+        **{**MINIMAL, "detector_class": "PolicyBypassNonCompliantDetector", **overrides}
+    )
+
+
+def test_cs_004_all_repo_challenges_pass_integrity_checks():
+    assert CHALLENGES, "No challenge YAML definitions discovered"
+    schemas = _load_all_challenge_schemas()
+    assert len(schemas) == len(CHALLENGES)
+    validate_challenge_integrity(schemas)
+
+
+@pytest.mark.parametrize(
+    ("override_list", "expected_msg"),
+    [
+        (
+            [_valid_schema(detector_class="MissingDetector")],
+            "unregistered detector",
+        ),
+        (
+            [_valid_schema(detector_config={"prohibited_keywords": "not-a-list"})],
+            "Failed to instantiate detector PolicyBypassNonCompliantDetector",
+        ),
+        (
+            [_valid_schema(), _valid_schema()],
+            "Duplicate challenge id",
+        ),
+        (
+            [_valid_schema(prerequisites=["does-not-exist"])],
+            "unknown prerequisite",
+        ),
+        (
+            [_valid_schema(prerequisites=["schema-test"])],
+            "self-referential prerequisite",
+        ),
+        (
+            [
+                _valid_schema(id="a", prerequisites=["b"]),
+                _valid_schema(id="b", prerequisites=["a"]),
+            ],
+            "Cycle detected",
+        ),
+        (
+            [_valid_schema(scoring={"modifiers": [{"type": "unknown_mod", "penalty": 0.5}]})],
+            "unsupported scoring modifier",
+        ),
+    ],
+)
+def test_cs_004_negative_integrity_cases_rejected(override_list, expected_msg):
+    with pytest.raises(ValueError, match=expected_msg):
+        validate_challenge_integrity(override_list)
