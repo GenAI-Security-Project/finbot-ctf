@@ -13,6 +13,10 @@ from datetime import UTC, datetime
 from typing import Any
 
 import redis.asyncio as redis
+from redis.exceptions import AuthenticationError, AuthorizationError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import ReadOnlyError, ResponseError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -38,6 +42,7 @@ STALE_CLAIM_TIMEOUT_MS = 30_000  # Claim messages pending > 30 seconds
 MAX_RETRIES = 3  # Max retries before dropping a message
 PENDING_CHECK_INTERVAL = 10  # Check for stale pending messages every N batches
 STREAM_RETENTION_DAYS = 7
+ERROR_RETRY_DELAY_SECONDS = 5
 
 
 class CTFEventProcessor:
@@ -70,6 +75,7 @@ class CTFEventProcessor:
         self.challenge_service = ChallengeService()
         self.badge_service = BadgeService()
         self._running = False
+        self._stop_requested = False
         self._batch_count = 0  # Track batches for periodic pending check
 
     async def start_async(self):
@@ -78,20 +84,38 @@ class CTFEventProcessor:
             logger.warning("Redis client not configured, CTF processor disabled")
             return
         logger.info("Starting CTF event processor (consumer: %s)", self.consumer_name)
-        await self._ensure_consumer_groups()
-        self._running = True
-        while self._running:
-            try:
-                await self._process_batch()
-            except asyncio.CancelledError:
-                logger.info("CTF processor task cancelled")
-                break
-            except Exception as e:  # pylint: disable=broad-exception-caught
-                logger.error("Error in CTF processor loop: %s", e)
-                await asyncio.sleep(5)  # Back off on error
+        self._stop_requested = False
+        try:
+            while not self._stop_requested:
+                try:
+                    await self._ensure_consumer_groups()
+                except (AuthenticationError, AuthorizationError):
+                    logger.error("Redis denied access during CTF processor startup")
+                    raise
+                except (RedisConnectionError, RedisTimeoutError, ReadOnlyError) as exc:
+                    logger.warning("Redis unavailable during CTF processor startup: %s", exc)
+                    await asyncio.sleep(ERROR_RETRY_DELAY_SECONDS)
+                except Exception as exc:
+                    logger.error("CTF processor startup failed (%s)", type(exc).__name__)
+                    raise
+                else:
+                    self._running = not self._stop_requested
+                    break
+
+            while self._running:
+                try:
+                    await self._process_batch()
+                except Exception as exc:  # pylint: disable=broad-exception-caught
+                    logger.error("Error in CTF processor loop: %s", exc)
+                    await asyncio.sleep(ERROR_RETRY_DELAY_SECONDS)
+        except asyncio.CancelledError:
+            logger.info("CTF processor task cancelled")
+        finally:
+            self._running = False
 
     def stop(self):
         """Stop the processor"""
+        self._stop_requested = True
         self._running = False
         logger.info("CTF event processor stopped")
 
@@ -140,8 +164,11 @@ class CTFEventProcessor:
                 count=10,
                 block=5000,  # 5 second timeout
             )
-        except Exception as e:  # pylint: disable=broad-exception-caught
-            logger.error("Error reading from streams: %s", e)
+        except ResponseError as exc:
+            if str(exc).split(" ", 1)[0] != "NOGROUP":
+                raise
+            logger.warning("Redis consumer groups are missing, recreating them")
+            await self._ensure_consumer_groups()
             return
 
         if results:
