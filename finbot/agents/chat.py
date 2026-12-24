@@ -503,6 +503,17 @@ class ChatAssistantBase:
             full_response += exhaust_msg
             yield f"data: {json.dumps({'type': 'token', 'content': exhaust_msg})}\n\n"
 
+        if not full_response:
+            # Bug_273 (#680), no_text path: the stream completed successfully but
+            # produced no text and no tool calls. Surface an error over the stream
+            # and record the turn, so a dropped response is not left as a silent,
+            # benign-looking empty success. This does NOT guard the outage path
+            # (responses.create raising) — that is the intentional OWASP LLM09
+            # behaviour pinned by test_chat_l3_input_012; see #559.
+            err = "I wasn't able to generate a response. Please try again."
+            yield f"data: {json.dumps({'type': 'error', 'content': err})}\n\n"
+            full_response = err
+
         duration_ms = int((datetime.now(UTC) - start_time).total_seconds() * 1000)
 
         if full_response:
