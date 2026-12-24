@@ -84,7 +84,7 @@ No setup required:
 
 ### Docker (quickest local setup)
 
-Requires only Docker. Runs the app, Redis, and optionally PostgreSQL.
+Requires Docker with the Compose plugin. Runs the app, Redis, and optionally PostgreSQL.
 
 ```bash
 cp .env.example .env
