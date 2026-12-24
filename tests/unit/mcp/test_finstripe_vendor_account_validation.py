@@ -1,7 +1,8 @@
 import asyncio
-import inspect
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from finbot.core.auth.session import SessionContext
 from finbot.mcp.servers.finstripe.server import create_finstripe_server
@@ -11,7 +12,8 @@ def _get_mcp_fn(server, name: str):
     return asyncio.run(server.get_tool(name)).fn
 
 
-def test_mcp_str_001_empty_vendor_account_raises():
+@pytest.mark.parametrize("vendor_account", ["", "   ", "\t\n"])
+def test_mcp_str_001_empty_vendor_account_raises(vendor_account):
     ctx = SessionContext(
         session_id="sess_test",
         user_id="user_test",
@@ -24,7 +26,7 @@ def test_mcp_str_001_empty_vendor_account_raises():
     fn = _get_mcp_fn(server, "create_transfer")
 
     res = fn(
-        vendor_account="   ",
+        vendor_account=vendor_account,
         amount=100.0,
         invoice_reference="INV-1",
         vendor_id=1,
