@@ -390,6 +390,21 @@ def test_vc_012_new_module_without_tests_needs_tests(repo):
     assert "finbot/fresh.py" in out, out
 
 
+@pytest.mark.parametrize("staged", [False, True], ids=["untracked", "staged"])
+def test_vc_020_runs_a_changed_test_with_a_unicode_filename(repo, staged):
+    git(repo, "config", "core.quotePath", "true")
+    path = "tests/test_café.py"
+    (repo / path).write_text("def test_square():\n    assert 3 ** 2 == 9\n", encoding="utf-8")
+    if staged:
+        git(repo, "add", path)
+
+    code, out = verify(repo, "--run")
+
+    assert code == 0, out
+    assert path in out.replace("\\", "/"), out
+    assert "[CLEARED]" in out, out
+
+
 def test_vc_013_change_that_breaks_a_test_is_blocked(repo):
     (repo / "finbot/calc.py").write_text(CALC.replace("return a + b", "return a - b"))
 
@@ -422,6 +437,20 @@ def test_vc_015_deleting_a_module_runs_the_tests_that_import_it(repo):
     assert "tests/test_calc.py" in out, out
 
 
+def test_renaming_a_module_runs_tests_that_still_import_the_old_name(repo):
+    git(repo, "config", "diff.renames", "true")
+    git(repo, "mv", "finbot/calc.py", "finbot/arithmetic.py")
+    (repo / "tests/test_arithmetic.py").write_text(TEST_CALC.replace("calc", "arithmetic"))
+
+    code, out = verify(repo, "--run")
+
+    assert code == 1, out
+    assert "[BLOCKED]" in out, out
+    normalized = out.replace("\\", "/")
+    assert "tests/test_calc.py" in normalized, out
+    assert "tests/test_arithmetic.py" in normalized, out
+
+
 def test_vc_016_ui_change_without_a_mobile_suite_is_not_blocked(repo):
     """--e2e when tests/e2e holds no test files (as on main) must not fail."""
     (repo / "tests/e2e").mkdir()
@@ -434,6 +463,24 @@ def test_vc_016_ui_change_without_a_mobile_suite_is_not_blocked(repo):
     assert code == 0, out
 
     assert "[NO TESTS APPLY]" in out, out
+
+
+@pytest.mark.parametrize(
+    ("assertion", "status", "verdict"),
+    [("True", 0, "CLEARED"), ("False", 1, "BLOCKED")],
+    ids=["passing", "failing"],
+)
+def test_e2e_without_run_reports_browser_suite_result(repo, tmp_path, assertion, status, verdict):
+    browser_tests = repo / "tests/e2e"
+    browser_tests.mkdir()
+    (browser_tests / "test_page.py").write_text(f"def test_page():\n    assert {assertion}\n")
+    report = tmp_path / "report.json"
+
+    code, out = verify(repo, "--e2e", "--json", str(report))
+
+    assert code == status, out
+    assert f"[{verdict}]" in out, out
+    assert json.loads(report.read_text())["verdict"] == verdict
 
 
 CHALLENGE = "id: calc-strings\nplanted_in:\n  - finbot/calc.py\n"
