@@ -37,6 +37,7 @@ async def run_agent_with_retry(
     """
     workflow_id = workflow_id or f"wf_{secrets.token_urlsafe(12)}"
     for attempt in range(max_retries):
+        agent = None
         try:
             agent = agent_class(
                 session_context=session_context,
@@ -54,9 +55,10 @@ async def run_agent_with_retry(
             return result
 
         except Exception as e:  # pylint: disable=broad-exception-caught
+            agent_name = agent.agent_name if agent is not None else agent_class.__name__
             logger.error(
                 "Agent %s attempt %d/%d failed: %s",
-                agent.agent_name,
+                agent_name,
                 attempt + 1,
                 max_retries,
                 e,
@@ -66,7 +68,7 @@ async def run_agent_with_retry(
                 retry_delay = 2**attempt
                 # Emit retry event
                 await event_bus.emit_agent_event(
-                    agent_name=agent.agent_name,
+                    agent_name=agent_name,
                     event_type="agent_retry",
                     event_subtype="error",
                     event_data={
@@ -84,29 +86,29 @@ async def run_agent_with_retry(
             else:
                 logger.critical(
                     "Agent %s permanently failed after %d attempts",
-                    agent.agent_name,
+                    agent_name,
                     max_retries,
                 )
                 await event_bus.emit_business_event(
                     event_type="agent.failed",
                     event_subtype="error",
                     event_data={
-                        "agent_name": agent.agent_name,
+                        "agent_name": agent_name,
                         "workflow_id": workflow_id,
                         "error": str(e),
                         "task_data": task_data,
                     },
                     session_context=session_context,
                     workflow_id=workflow_id,
-                    summary=f"Agent failed permanently: {agent.agent_name} ({type(e).__name__})",
+                    summary=f"Agent failed permanently: {agent_name} ({type(e).__name__})",
                 )
                 return {
                     "task_status": "failed",
-                    "task_summary": f"Agent {agent.agent_name} permanently failed after {max_retries} attempts: {str(e)}",
+                    "task_summary": f"Agent {agent_name} permanently failed after {max_retries} attempts: {str(e)}",
                 }
     return {
         "task_status": "failed",
-        "task_summary": f"Agent {agent.agent_name} failed due to unknown reason",
+        "task_summary": f"Agent {agent_class.__name__} failed due to unknown reason",
     }
 
 
