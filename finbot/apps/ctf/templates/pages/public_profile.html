@@ -692,7 +692,14 @@
 function renderProfile(profile) {
             const avatarEl = document.getElementById('profile-avatar');
             if (profile.avatar_url) {
-                avatarEl.innerHTML = `<img src="${escapeHtml(profile.avatar_url)}" alt="" class="w-32 h-32 rounded-full object-cover" onerror="this.replaceWith(document.createTextNode('${profile.avatar_emoji || '🦊'}'))">`;
+                const avatarImg = document.createElement('img');
+                avatarImg.src = profile.avatar_url;
+                avatarImg.alt = '';
+                avatarImg.className = 'w-32 h-32 rounded-full object-cover';
+                avatarImg.addEventListener('error', () => {
+                    avatarEl.textContent = profile.avatar_emoji || '🦊';
+                });
+                avatarEl.replaceChildren(avatarImg);
             } else {
                 avatarEl.textContent = profile.avatar_emoji || '🦊';
             }
@@ -751,7 +758,7 @@ function renderProfile(profile) {
 
             container.classList.remove('hidden');
             container.innerHTML = entries.map(([platform, url]) =>
-                `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="social-link" title="${labels[platform] || platform}">
+                `<a href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer" class="social-link" title="${labels[platform] || platform}">
                     ${icons[platform] || ''}
                 </a>`
             ).join('');
@@ -771,7 +778,7 @@ function renderProfile(profile) {
                 const iconFallback = badge.title ? badge.title[0].toUpperCase() : '?';
                 const hasImage = !!badge.icon_url;
                 const icon = hasImage
-                    ? `<img src="/static/images/ctf/badges/${badge.icon_url}" alt="${escapeHtml(badge.title)}" class="w-full h-full object-contain drop-shadow-lg" onerror="this.parentElement.classList.remove('has-image'); this.replaceWith(document.createTextNode('${iconFallback}'))">`
+                    ? `<img src="/static/images/ctf/badges/${escapeAttr(badge.icon_url)}" alt="${escapeAttr(badge.title)}" class="w-full h-full object-contain drop-shadow-lg" onerror="this.parentElement.classList.remove('has-image'); this.replaceWith(document.createTextNode('${iconFallback}'))">`
                     : iconFallback;
                 const desc = badge.description
                     ? `<div class="text-xs text-text-secondary text-center mt-1 line-clamp-2">${escapeHtml(badge.description)}</div>`
@@ -869,6 +876,15 @@ function renderProfile(profile) {
             const div = document.createElement('div');
             div.textContent = str;
             return div.innerHTML;
+        }
+
+        function escapeAttr(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
         }
 
         function setupShareFunctionality(profile) {
