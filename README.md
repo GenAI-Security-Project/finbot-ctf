@@ -211,4 +211,9 @@ OWASP FinBot CTF is part of the [OWASP GenAI Security Project](https://genai.owa
 - **[Carolina Steadham](https://www.linkedin.com/in/carolinacsteadham)** -- Guardian of Quality Realms (ensuring every feature meets its highest destiny, safeguarding workstream integrity)
 - **[Joshua Lochner](https://github.com/joshlochner)** -- Code Review Sentinel (reviews pull requests alongside Carolina and helps contributors get their changes ready to merge)
 
+## Privacy and Data Handling
+
+This project includes AI-agent interactions, challenge progress tracking, and optional hosted/self-hosted deployments.  
+Please review the [Privacy and Data Handling Policy](PRIVACY_POLICY.md) before using the platform, especially for public hosted or enterprise training scenarios.
+
 And all the amazing [contributors](https://github.com/GenAI-Security-Project/finbot-ctf/graphs/contributors) who make this project possible.
