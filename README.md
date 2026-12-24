@@ -133,6 +133,8 @@ Platform runs at [http://localhost:8000](http://localhost:8000)
 > Redis is needed for event-driven challenge detection.
 > Without them, you can still explore the UI and codebase.
 
+To check your setup without starting the app, [run your first local test](docs/testing.md#run-your-first-local-test).
+
 ## Configuration
 
 Key environment variables (see `[.env.example](.env.example)` for the full template):

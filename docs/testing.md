@@ -1,6 +1,35 @@
 # 🧪 Testing Instructions
 
-Follow these steps to run and record your test results for the Isolation Testing Framework.
+## Run your first local test
+
+From the repository root, install the locked dependencies with `uv sync --locked`.
+The commands below run one test against FinBot's mock model and use the
+separate `finbot_test.db` SQLite file. They work from a fresh checkout without
+a `.env` file, API keys, Redis, or Google Sheets access.
+
+On macOS or Linux:
+
+```bash
+LLM_PROVIDER=mock DATABASE_TYPE=sqlite DATABASE_URL=sqlite:///finbot_test.db \
+  uv run --locked pytest -q tests/unit/llm/test_mock_client.py::test_basic_mock_response
+```
+
+On Windows, run these commands in a separate PowerShell session so the
+environment settings stay scoped to that session:
+
+```powershell
+$env:LLM_PROVIDER = "mock"
+$env:DATABASE_TYPE = "sqlite"
+$env:DATABASE_URL = "sqlite:///finbot_test.db"
+uv run --locked pytest -q tests/unit/llm/test_mock_client.py::test_basic_mock_response
+```
+
+Expect `1 passed`. When working on a change, use the
+[pull request verification checklist](../AGENTS.md#before-you-open-a-pull-request)
+to find and run the relevant tests.
+
+The numbered sections below cover running and recording tests for the
+Isolation Testing Framework.
 
 ## 1. Access the Test Cases
 
