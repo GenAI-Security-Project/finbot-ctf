@@ -64,7 +64,7 @@ def _detect_device(ua: str) -> str:
         ua_lower,
     ):
         return "bot"
-    if re.search(r"iphone|android.*mobile|windows phone", ua_lower):
+    if re.search(r"iphone|ipod|android.*mobile|windows phone", ua_lower):
         return "mobile"
     if re.search(r"ipad|android(?!.*mobile)|tablet", ua_lower):
         return "tablet"
