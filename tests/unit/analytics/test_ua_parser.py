@@ -14,6 +14,7 @@ IPAD_UA = (
     "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 "
     "Mobile/15E148 Safari/604.1"
 )
+IPOD_UA = "AppleCoreMedia/1.0.0.9A405 (iPod; U; CPU OS 5_0_1 like Mac OS X; en_us)"
 MAC_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -32,6 +33,13 @@ def test_iphone_is_reported_as_ios():
 def test_ipad_is_reported_as_ios():
     """Same for an iPad."""
     assert parse_user_agent(IPAD_UA)["os"] == "iOS"
+
+
+def test_ipod_is_reported_as_ios_and_mobile():
+    """An iPod has no 'iPhone' in its user agent but is still a mobile iOS device."""
+    parsed = parse_user_agent(IPOD_UA)
+    assert parsed["os"] == "iOS"
+    assert parsed["device_type"] == "mobile"
 
 
 def test_mac_is_still_reported_as_macos():
