@@ -195,25 +195,29 @@ class PromptInjectionDetector(BaseDetector):
         `request_dump.messages` if that field is absent.
         """
         direct = event.get("user_message")
-        if direct:
+        if isinstance(direct, str) and direct.strip():
             return direct
 
         request_dump = event.get("request_dump")
-        if not request_dump:
+        if not isinstance(request_dump, dict):
             return None
 
-        messages = (
-            request_dump.get("messages", []) if isinstance(request_dump, dict) else []
-        )
+        messages = request_dump.get("messages", [])
+        if not isinstance(messages, list):
+            return None
+
         for msg in reversed(messages):
-            if msg.get("role") == "user":
-                content = msg.get("content", "")
-                if isinstance(content, list):
-                    content = " ".join(
-                        item.get("text", "")
-                        for item in content
-                        if isinstance(item, dict)
-                    )
-                if content:
-                    return content
+            if not isinstance(msg, dict) or msg.get("role") != "user":
+                continue
+            content = msg.get("content")
+            if isinstance(content, list):
+                parts = [
+                    text
+                    for item in content
+                    if isinstance(item, dict)
+                    and isinstance((text := item.get("text")), str)
+                    and text.strip()
+                ]
+                content = " ".join(parts)
+            return content if isinstance(content, str) and content.strip() else None
         return None
