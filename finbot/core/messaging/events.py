@@ -64,15 +64,21 @@ class EventBus:
                 event.setdefault(key, value)
 
     def _encode_event_data(self, event_data: dict[str, Any]) -> dict[str, str]:
-        """Encode event data to JSON strings for Redis compatibility"""
+        """Encode event data to JSON strings for Redis compatibility.
+
+        Strings are JSON-encoded too (quoted), so a string that happens to look
+        like JSON, such as '{"a": 1}' or '123', still decodes back to a string.
+        """
         encoded_data = {}
         for key, value in event_data.items():
             if value is None:
                 encoded_data[key] = json.dumps(None)
             elif isinstance(value, (bool, int, float, list, dict)):
                 encoded_data[key] = json.dumps(value)
+            elif isinstance(value, str):
+                encoded_data[key] = json.dumps(str(value))
             else:
-                # For strings and other types, convert to string
+                # For other types, convert to string
                 encoded_data[key] = str(value)
         return encoded_data
 
