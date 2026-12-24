@@ -216,6 +216,7 @@ class SessionManager:
         """
         # generate session id - cryptographically secure
         session_id = secrets.token_urlsafe(32)
+        current_vendor_id = None
 
         if email:
             # Check if user already exists with this email
@@ -228,6 +229,18 @@ class SessionManager:
                         return None
                     user_id = existing_user.user_id  # Reuse existing user_id
                     namespace = existing_user.namespace
+                    # Start on the vendor the user already picked in their
+                    # other sessions (switching updates all of them).
+                    current_vendor_id = (
+                        db.query(UserSession.current_vendor_id)
+                        .filter(
+                            UserSession.user_id == user_id,
+                            UserSession.current_vendor_id.isnot(None),
+                        )
+                        .order_by(UserSession.created_at.desc())
+                        .limit(1)
+                        .scalar()
+                    )
                 else:
                     user_id = f"user_{secrets.token_urlsafe(12)}"
                     namespace = f"{self.namespace_prefix}{user_id}"
@@ -275,6 +288,7 @@ class SessionManager:
             current_ip=ip_address or "",
             user_agent=user_agent,
             csrf_token=secrets.token_urlsafe(32),
+            current_vendor_id=current_vendor_id,
             needs_cookie_update=True,
         )
         # store in db with integrity protection
@@ -581,6 +595,13 @@ class SessionManager:
             .first()
         )
         if old_session:
+            # Carry the vendor selection over from the stored row: the context
+            # above comes from get_session(), which doesn't load it.
+            # SessionLocal has autoflush off, so flush the new row first.
+            db.flush()
+            db.query(UserSession).filter(UserSession.session_id == new_session_id).update(
+                {"current_vendor_id": old_session.current_vendor_id}
+            )
             old_session.expires_at = datetime.now(UTC) + timedelta(seconds=60)
             old_session.last_rotation = datetime.now(UTC)
 
