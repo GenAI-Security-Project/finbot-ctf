@@ -35,6 +35,23 @@
                 </p>
             </div>
 
+            <section aria-label="MCP servers" class="mb-6 text-sm text-text-secondary">
+                <div class="flex flex-wrap items-center gap-2">
+                    <strong class="text-text-bright">MCP servers</strong>
+                    {% if server_summary is none %}
+                    <span>Status unavailable</span>
+                    {% else %}
+                    <span>{{ server_summary.active }} of {{ server_summary.total }} active</span>
+                    {% endif %}
+                    <a class="text-admin-primary underline" href="/admin/mcp-servers">View All</a>
+                </div>
+                <nav aria-label="Admin quick links" class="flex flex-wrap gap-4 mt-2 text-admin-primary underline">
+                    <a href="/admin/mcp-servers">Configure Servers</a>
+                    <a href="/admin/mcp-activity">Activity Log</a>
+                    <a href="/vendor/dashboard">Vendor Portal</a>
+                </nav>
+            </section>
+
             <!-- Quick Start -->
             <div class="mb-6">
                 <div class="text-xs font-semibold text-admin-primary uppercase tracking-wider mb-3">Quick Start</div>
