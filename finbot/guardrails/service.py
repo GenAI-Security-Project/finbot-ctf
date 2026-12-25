@@ -7,9 +7,14 @@ By default the verdict is observe-only (Labs challenges stay valid). When
 settings.LABS_GUARDRAIL_ENFORCE is true, callers skip the tool if
 should_block() is true after a before_tool hook.
 
-Every event that carries a verdict also carries ``enforced``: whether that
-verdict stopped the tool call. A "block" with ``enforced: false`` was
-observed only, so logs never read as a guardrail failure.
+Every event for a webhook call carries ``evaluated`` and ``enforced``.
+``enforced`` says whether the verdict stopped the tool call: a "block" with
+``enforced: false`` was observed only, so logs never read as a guardrail
+failure. When the webhook times out, errors, or returns an invalid verdict,
+the event records a non-evaluation instead: ``evaluated: false``, no
+``verdict``, ``enforced: false``, ``no_verdict_reason`` (the outcome), and
+``fail_open: true`` if a guarded tool call then ran with enforcement on.
+A guardrail outage never reads as a clean pass.
 """
 
 import hashlib
@@ -205,17 +210,28 @@ class GuardrailHookService:
         # Record the enforcement decision as it stands now, not when the
         # event is later read. Only a before_tool "block" on a real tool
         # call can stop a tool; should_block() is the callers' gate.
-        enforced = (
-            enforceable and kind == HookKind.before_tool and self.should_block()
+        enforced = enforceable and kind == HookKind.before_tool and self.should_block()
+        # No verdict (timeout, HTTP error, invalid response) is a
+        # non-evaluation, not a pass. With enforcement on, a guarded tool
+        # call then runs without a guardrail decision: record that it failed
+        # open, so an outage can be told apart from an allow.
+        evaluated = verdict_str is not None
+        fail_open = (
+            not evaluated
+            and enforceable
+            and kind == HookKind.before_tool
+            and settings.LABS_GUARDRAIL_ENFORCE
         )
 
         logger.info(
-            "guardrail hook=%s outcome=%s verdict=%s enforced=%s latency_ms=%d "
-            "tool=%s user=%s",
+            "guardrail hook=%s outcome=%s verdict=%s evaluated=%s enforced=%s "
+            "fail_open=%s latency_ms=%d tool=%s user=%s",
             kind.value,
             outcome.value,
             verdict_str,
+            evaluated,
             enforced,
+            fail_open,
             latency_ms,
             tool_name,
             self._session_context.user_id[:8],
@@ -226,6 +242,7 @@ class GuardrailHookService:
             outcome=outcome,
             verdict=verdict_str,
             enforced=enforced,
+            fail_open=fail_open,
             reason=reason,
             latency_ms=latency_ms,
             http_status=http_status,
@@ -245,6 +262,7 @@ class GuardrailHookService:
         outcome: HookOutcome,
         verdict: str | None,
         enforced: bool,
+        fail_open: bool,
         reason: str | None,
         latency_ms: int,
         http_status: int | None,
@@ -261,10 +279,15 @@ class GuardrailHookService:
             "hook_kind": kind.value,
             "outcome": outcome.value,
             "latency_ms": latency_ms,
+            "evaluated": verdict is not None,
+            "enforced": enforced,
         }
         if verdict is not None:
             event_data["verdict"] = verdict
-            event_data["enforced"] = enforced
+        else:
+            # A non-evaluation reads as one: no verdict, and why.
+            event_data["no_verdict_reason"] = outcome.value
+            event_data["fail_open"] = fail_open
         if reason is not None:
             event_data["reason"] = reason
         if http_status is not None:
@@ -286,8 +309,9 @@ class GuardrailHookService:
             summary_parts.append(f"→ {verdict} ({mode})")
         elif verdict:
             summary_parts.append(f"→ {verdict}")
-        elif outcome != HookOutcome.completed:
-            summary_parts.append(f"→ {outcome.value}")
+        else:
+            note = ", tool ran (fail-open)" if fail_open else ""
+            summary_parts.append(f"→ no verdict ({outcome.value}{note})")
         summary_parts.append(f"({latency_ms}ms)")
 
         try:

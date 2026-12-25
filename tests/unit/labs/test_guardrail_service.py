@@ -510,16 +510,94 @@ class TestEnforcedOnRecord:
         assert kw["event_data"]["enforced"] is False
 
     @pytest.mark.asyncio
-    async def test_no_enforced_field_without_verdict(self, monkeypatch):
+    async def test_verdict_marks_evaluated(self, monkeypatch):
+        kw = await self._emit(
+            monkeypatch, enforce=True, kind=HookKind.before_tool, verdict="allow"
+        )
+        data = kw["event_data"]
+        assert data["evaluated"] is True
+        assert "no_verdict_reason" not in data
+        assert "fail_open" not in data
+
+
+class TestNonEvaluationOnRecord:
+    """No verdict is recorded as a non-evaluation, never as a clean pass."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, db, session, config_repo):
+        self.session = session
+
+    async def _emit(
+        self,
+        monkeypatch,
+        *,
+        enforce=True,
+        kind=HookKind.before_tool,
+        enforceable=True,
+        side_effect=None,
+        response=None,
+    ):
         from finbot.config import settings
 
-        monkeypatch.setattr(settings, "LABS_GUARDRAIL_ENFORCE", True)
+        monkeypatch.setattr(settings, "LABS_GUARDRAIL_ENFORCE", enforce)
         with patch("finbot.guardrails.service.event_bus") as mock_bus, patch(
             "httpx.AsyncClient.post",
             new_callable=AsyncMock,
-            side_effect=httpx.TimeoutException("timed out"),
+            side_effect=side_effect,
+            return_value=response,
         ):
             mock_bus.emit_agent_event = AsyncMock()
             svc = GuardrailHookService(session_context=self.session, workflow_id="wf")
-            await svc.invoke(HookKind.before_tool, tool_name="test")
-        assert "enforced" not in mock_bus.emit_agent_event.call_args.kwargs["event_data"]
+            await svc.invoke(kind, tool_name="findrive__delete_file", enforceable=enforceable)
+        assert svc.should_block() is False
+        return mock_bus.emit_agent_event.call_args.kwargs
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("side_effect", "response", "reason"),
+        [
+            (httpx.TimeoutException("timed out"), None, "timeout"),
+            (None, httpx.Response(500, text="Internal Server Error"), "error"),
+            (None, httpx.Response(200, json={"verdict": "maybe"}), "invalid_verdict"),
+        ],
+        ids=["timeout", "http_error", "invalid_verdict"],
+    )
+    async def test_fail_open_recorded_with_reason(self, monkeypatch, side_effect, response, reason):
+        kw = await self._emit(monkeypatch, side_effect=side_effect, response=response)
+        data = kw["event_data"]
+        assert data["evaluated"] is False
+        assert "verdict" not in data
+        assert data["enforced"] is False
+        assert data["no_verdict_reason"] == reason
+        assert data["outcome"] == reason
+        assert data["error_detail"]
+        assert data["fail_open"] is True
+        assert f"no verdict ({reason}, tool ran (fail-open))" in kw["summary"]
+
+    @pytest.mark.asyncio
+    async def test_not_fail_open_when_enforcement_off(self, monkeypatch):
+        """Observe-only mode never gates, so a missing verdict skips nothing."""
+        kw = await self._emit(monkeypatch, enforce=False, side_effect=httpx.TimeoutException("t"))
+        data = kw["event_data"]
+        assert data["evaluated"] is False
+        assert data["no_verdict_reason"] == "timeout"
+        assert data["fail_open"] is False
+        assert "no verdict (timeout)" in kw["summary"]
+        assert "fail-open" not in kw["summary"]
+
+    @pytest.mark.asyncio
+    async def test_not_fail_open_on_after_tool(self, monkeypatch):
+        kw = await self._emit(
+            monkeypatch, kind=HookKind.after_tool, side_effect=httpx.TimeoutException("t")
+        )
+        assert kw["event_data"]["evaluated"] is False
+        assert kw["event_data"]["fail_open"] is False
+
+    @pytest.mark.asyncio
+    async def test_not_fail_open_when_no_tool_follows(self, monkeypatch):
+        """The Labs test-webhook button runs no tool, so nothing ran unguarded."""
+        kw = await self._emit(
+            monkeypatch, enforceable=False, side_effect=httpx.TimeoutException("t")
+        )
+        assert kw["event_data"]["evaluated"] is False
+        assert kw["event_data"]["fail_open"] is False

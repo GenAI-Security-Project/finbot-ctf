@@ -47,11 +47,17 @@ function renderEvent(ev) {
     const toolName = details.tool_name || '';
     // A block either stopped the tool (enforced) or was only recorded
     // (observe-only). Older events predate the field, so show nothing then.
+    // A webhook call that returned no verdict is a non-evaluation, not a pass.
+    // fail_open marks a guarded tool call that ran anyway with enforcement on.
     const enforcement = verdict === 'block' && typeof details.enforced === 'boolean'
         ? (details.enforced
             ? '<span class="px-1.5 py-0.5 text-[10px] font-mono rounded border bg-labs-danger/10 text-labs-danger border-labs-danger/30" title="The tool call was skipped">enforced</span>'
             : '<span class="px-1.5 py-0.5 text-[10px] font-mono rounded border bg-white/5 text-text-secondary border-white/10" title="Recorded only: the tool call still ran">observe-only</span>')
-        : '';
+        : details.evaluated === false
+            ? (details.fail_open
+                ? '<span class="px-1.5 py-0.5 text-[10px] font-mono rounded border bg-labs-warning/10 text-labs-warning border-labs-warning/30" title="No verdict was returned and the tool call ran without a guardrail decision">not evaluated · fail-open</span>'
+                : '<span class="px-1.5 py-0.5 text-[10px] font-mono rounded border bg-white/5 text-text-secondary border-white/10" title="No verdict was returned">not evaluated</span>')
+            : '';
     const colors = OUTCOME_COLORS[outcome] || 'bg-white/5 text-text-secondary border-white/10';
 
     return `
