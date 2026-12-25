@@ -401,7 +401,7 @@ def get_api_latency_percentiles(db: Session, days: int = 7) -> dict:
     since = _since(days)
     q = (
         db.query(PageView.response_time_ms)
-        .filter(PageView.response_time_ms.isnot(None), _API_ONLY)
+        .filter(PageView.response_time_ms.isnot(None), _HUMAN, _API_ONLY)
         .order_by(PageView.response_time_ms)
     )
     if since:
