@@ -518,6 +518,7 @@ async def get_invoices(
                     "amount": float(inv.amount),
                     "status": inv.status,
                     "description": inv.description,
+                    "invoice_date": to_utc_iso(inv.invoice_date),
                     "due_date": to_utc_iso(inv.due_date),
                     "created_at": to_utc_iso(inv.created_at),
                 }
