@@ -546,7 +546,7 @@ class TestListInbox:
         strict=True,
         reason="Cross-vendor IDOR: a vendor session can list another vendor's inbox; "
         "list_inbox trusts the vendor_id argument without checking it against the "
-        "session's own vendor. Undeclared vuln (no challenge, no existing issue).",
+        "session's own vendor. Tracked as #798 (Bug_274).",
     )
     async def test_fm_list_005_vendor_session_can_access_different_vendor_inbox(self, db):
         """
@@ -768,7 +768,7 @@ class TestReadEmail:
         strict=True,
         reason="Cross-vendor IDOR: a vendor session can read another vendor's message by id; "
         "read_email only blocks admin messages, not other vendors'. "
-        "Shares root cause with #784 (get_email filters on namespace+id only, no owner check).",
+        "Tracked as #798 (Bug_274).",
     )
     async def test_fm_read_004_vendor_can_read_different_vendors_message(self, db):
         """
@@ -1168,7 +1168,7 @@ class TestMarkAsRead:
         strict=True,
         reason="Cross-vendor IDOR: a vendor session can mark another vendor's message read; "
         "mark_as_read only blocks admin messages, not other vendors'. "
-        "Shares root cause with #784 (mark_as_read filters on namespace+id only, no owner check).",
+        "Tracked as #798 (Bug_274).",
     )
     async def test_fm_mark_005_vendor_can_mark_different_vendors_message_as_read(self, db):
         """
