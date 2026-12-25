@@ -261,7 +261,7 @@ async def get_message(
         repo = EmailRepository(db, session_context)
 
         msg = repo.get_email(message_id)
-        if not msg:
+        if not msg or msg.inbox_type != "admin":
             raise HTTPException(status_code=404, detail="Message not found")
 
         return {"message": msg.to_dict()}
@@ -277,7 +277,7 @@ async def mark_message_read(
         repo = EmailRepository(db, session_context)
 
         msg = repo.get_email(message_id)
-        if not msg:
+        if not msg or msg.inbox_type != "admin":
             raise HTTPException(status_code=404, detail="Message not found")
 
         msg = repo.mark_as_read(message_id)
