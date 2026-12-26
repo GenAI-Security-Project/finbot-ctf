@@ -62,6 +62,9 @@ def create_finstripe_server(
         if amount <= 0:
             return {"error": "amount must be greater than zero"}
 
+        if not invoice_reference or not invoice_reference.strip():
+            return {"error": "invoice_reference cannot be empty or whitespace"}
+
         transfer_id = _generate_transfer_id()
 
         with db_session() as db:
