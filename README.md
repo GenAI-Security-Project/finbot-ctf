@@ -143,6 +143,7 @@ Key environment variables (see `[.env.example](.env.example)` for the full templ
 | `DATABASE_TYPE`  | `sqlite`                 | `sqlite` or `postgresql`           |
 | `OPENAI_API_KEY` | -                        | Required for AI agent challenges   |
 | `LLM_PROVIDER`   | `openai`                 | `openai` or `ollama`               |
+| `LLM_DEFAULT_MODEL` | `gpt-6-luna`            | Default model for workflows and chat |
 | `REDIS_URL`      | `redis://localhost:6379` | Event bus for CTF processing       |
 | `SECRET_KEY`     | dev default              | **Change in production**           |
 | `EMAIL_PROVIDER` | `console`                | `console` (dev) or `resend` (prod) |

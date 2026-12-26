@@ -12,6 +12,7 @@ from openai import AsyncOpenAI
 
 from finbot.config import settings
 from finbot.core.data.models import LLMRequest, LLMResponse
+from finbot.core.llm.utils import OPENAI_PREFIXES_WITHOUT_TEMPERATURE
 
 logger = logging.getLogger(__name__)
 
@@ -57,10 +58,7 @@ class OpenAIClient:
                 "timeout": settings.LLM_TIMEOUT,
             }
 
-            no_temperature = any(
-                model.startswith(p) for p in ("o1", "o3", "o4", "gpt-5")
-            )
-            if not no_temperature:
+            if not model.startswith(OPENAI_PREFIXES_WITHOUT_TEMPERATURE):
                 create_params["temperature"] = temperature
 
             if request.output_json_schema:
