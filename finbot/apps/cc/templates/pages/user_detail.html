@@ -255,7 +255,10 @@
     const userId = '{{ target_user.user_id }}';
 
     async function doAction(action) {
-        const res = await fetch(`/cc/users/api/${userId}/${action}`, { method: 'POST' });
+        const res = await fetch(`/cc/users/api/${userId}/${action}`, {
+            method: 'POST',
+            headers: { 'X-CSRF-Token': getCsrfToken() },
+        });
         if (!res.ok) throw new Error(res.statusText);
         location.reload();
     }
@@ -301,7 +304,10 @@
         try {
             const res = await fetch(
                 `/cc/users/api/${userId}/full-ctf-reset?confirm_user_id=${encodeURIComponent(userId)}`,
-                { method: 'POST' }
+                {
+                    method: 'POST',
+                    headers: { 'X-CSRF-Token': getCsrfToken() },
+                }
             );
             if (!res.ok) throw new Error(res.statusText);
             location.reload();

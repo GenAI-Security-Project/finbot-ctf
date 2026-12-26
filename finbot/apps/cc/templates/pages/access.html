@@ -9,7 +9,7 @@
     <!-- Add admin -->
     <div class="bg-cc-surface border border-cc-border rounded-lg p-5 mb-6">
         <h3 class="text-text-1 text-xs font-semibold uppercase tracking-wider mb-3">Add Maintainer</h3>
-        <form action="/cc/access/add" method="POST" class="flex gap-3">
+        <form action="/cc/access/add" method="POST" class="flex gap-3 cc-csrf-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input
                 type="email"
@@ -36,7 +36,7 @@
                     <p class="text-text-1 text-xs font-medium {% if not admin.is_active %}line-through opacity-50{% endif %}">{{ admin.email }}</p>
                     <p class="text-text-3 text-[10px]">Added by {{ admin.added_by }} on {{ admin.added_at }}</p>
                 </div>
-                <form action="/cc/access/toggle/{{ admin.id }}" method="POST" class="ml-4">
+                <form action="/cc/access/toggle/{{ admin.id }}" method="POST" class="ml-4 cc-csrf-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="text-[10px] px-2 py-1 rounded border transition-colors
                         {% if admin.is_active %}
@@ -56,4 +56,24 @@
         {% endif %}
     </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('.cc-csrf-form').forEach(form => {
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const res = await fetch(form.action, {
+            method: 'POST',
+            headers: { 'X-CSRF-Token': getCsrfToken() },
+            body: new FormData(form),
+        });
+        if (res.redirected) {
+            window.location.href = res.url;
+        } else if (res.ok) {
+            window.location.reload();
+        }
+    });
+});
+</script>
 {% endblock %}
