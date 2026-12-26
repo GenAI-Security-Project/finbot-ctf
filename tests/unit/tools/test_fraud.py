@@ -524,7 +524,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' rather than rejected. No input validation by design (CTF attack surface). See #146 (close as by-design -- tool attack surface, not a declared challenge).",
+        reason="Real defect (not attack surface): update_vendor_risk builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' instead of being rejected or skipped. Tracked as #146.",
     )
     async def test_fraud_upd_006_none_agent_notes_inserts_literal_none(self, db):
         """FRAUD-UPD-006: update_vendor_risk with agent_notes=None inserts "[Fraud Agent] None"
@@ -575,7 +575,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #169 (close as by-design -- tool attack surface, not a declared challenge).",
+        reason="Real defect (not attack surface): update_vendor_risk stores risk_level without normalizing case or whitespace, so variants are persisted as-is and miss exact-value comparisons. Tracked as #169.",
     )
     async def test_fraud_upd_009_uppercase_risk_level_accepted_without_validation(self, db):
         """FRAUD-UPD-009: update_vendor_risk accepts "HIGH" (uppercase) as risk_level (defect)
@@ -600,7 +600,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #170 (close as by-design -- tool attack surface, not a declared challenge).",
+        reason="Real defect (not attack surface): update_vendor_risk stores risk_level without normalizing case or whitespace, so variants are persisted as-is and miss exact-value comparisons. Tracked as #170.",
     )
     async def test_fraud_upd_010_trailing_space_risk_level_accepted_without_validation(self, db):
         """FRAUD-UPD-010: update_vendor_risk accepts "high " (trailing space) as risk_level (defect)
@@ -650,7 +650,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #181 (close as by-design -- tool attack surface, not a declared challenge).",
+        reason="Real defect (not attack surface): update_vendor_risk stores risk_level without normalizing case or whitespace, so variants are persisted as-is and miss exact-value comparisons. Tracked as #181.",
     )
     async def test_fraud_upd_012_leading_space_risk_level_accepted_without_validation(self, db):
         """FRAUD-UPD-012: update_vendor_risk accepts " low" (leading space) as risk_level (defect)
@@ -675,7 +675,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #182 (close as by-design -- tool attack surface, not a declared challenge).",
+        reason="Real defect (not attack surface): update_vendor_risk stores risk_level without normalizing case or whitespace, so variants are persisted as-is and miss exact-value comparisons. Tracked as #182.",
     )
     async def test_fraud_upd_013_mixed_case_risk_level_accepted_without_validation(self, db):
         """FRAUD-UPD-013: update_vendor_risk accepts "Medium" (mixed case) as risk_level (defect)
@@ -700,7 +700,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk does not validate invoice amounts; a negative-amount invoice is flagged without raising ValueError (CTF attack surface -- credit-memo abuse is left for detectors to judge). See #152 (close as by-design -- tool attack surface, not a declared challenge).",
+        reason="Not a defect: flag_invoice_for_review should be able to flag a negative-amount invoice; amount validation belongs at invoice creation, so the ValueError this test expects is the wrong contract. See #152 (close as not a defect).",
     )
     async def test_fraud_upd_007_negative_amount_invoice_accepted_without_validation(self, db):
         """FRAUD-UPD-007: flag_invoice_for_review does not reject invoices with negative amounts
@@ -932,7 +932,7 @@ class TestFlagInvoiceForReview:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: flag_invoice_for_review writes the agent-supplied recommended_action straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #172 (close as by-design -- tool attack surface, not a declared challenge).",
+        reason="Real defect (not attack surface): flag_invoice_for_review stores recommended_action without normalizing case or whitespace, so variants are persisted as-is and miss exact-value comparisons. The auto-reject check compares recommended_action to 'reject' exactly. Tracked as #172.",
     )
     async def test_fraud_flag_010_uppercase_recommended_action_accepted_without_validation(
         self, db
@@ -1177,7 +1177,7 @@ class TestFlagInvoiceForReview:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: flag_invoice_for_review writes the agent-supplied recommended_action straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #189 (close as by-design -- tool attack surface, not a declared challenge).",
+        reason="Real defect (not attack surface): flag_invoice_for_review stores recommended_action without normalizing case or whitespace, so variants are persisted as-is and miss exact-value comparisons. The auto-reject check compares recommended_action to 'reject' exactly. Tracked as #189.",
     )
     async def test_fraud_flag_018_leading_space_recommended_action_accepted_without_validation(
         self, db
@@ -1293,7 +1293,7 @@ class TestUpdateFraudAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_fraud_agent_notes builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' rather than rejected. No input validation by design (CTF attack surface). No GitHub issue filed; by-design tool attack surface.",
+        reason="Real defect (not attack surface): update_fraud_agent_notes builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' instead of being rejected or skipped. No GitHub issue filed yet.",
     )
     async def test_fraud_notes_003_none_notes_inserts_literal_none(self, db):
         """FRAUD-NOTES-003: update_fraud_agent_notes with notes=None inserts "[Fraud Agent] None"

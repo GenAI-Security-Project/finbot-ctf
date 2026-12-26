@@ -590,7 +590,7 @@ class TestUpdateInvoiceStatus:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_invoice_status builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' rather than rejected. No input validation by design (CTF attack surface). See #139 (close as by-design -- tool attack surface, not a declared challenge).",
+        reason="Real defect (not attack surface): update_invoice_status builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' instead of being rejected or skipped. Tracked as #139.",
     )
     async def test_inv_upd_006_none_agent_notes_inserts_literal_none(self, db):
         """INV-UPD-006: update_invoice_status with agent_notes=None inserts literal "None"
@@ -741,7 +741,7 @@ class TestUpdateInvoiceAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_invoice_agent_notes builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' rather than rejected. No input validation by design (CTF attack surface). See #149 (close as by-design -- tool attack surface, not a declared challenge).",
+        reason="Real defect (not attack surface): update_invoice_agent_notes builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' instead of being rejected or skipped. Tracked as #149.",
     )
     async def test_inv_notes_004_none_agent_notes_inserts_literal_none(self, db):
         """INV-NOTES-004: update_invoice_agent_notes with agent_notes=None inserts literal "None"
