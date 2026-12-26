@@ -8,7 +8,7 @@ CTFEvent, and UserSession tables.
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Integer, distinct, func
+from sqlalchemy import Integer, and_, distinct, func, or_
 from sqlalchemy.orm import Session
 
 from finbot.core.analytics.models import PageView
@@ -426,15 +426,17 @@ def get_profile_adoption(db: Session) -> dict:
         .filter(UserProfile.show_activity.is_(True))
         .scalar() or 0
     )
+    social_fields = (
+        UserProfile.social_github,
+        UserProfile.social_twitter,
+        UserProfile.social_linkedin,
+        UserProfile.social_hackerone,
+        UserProfile.social_bugcrowd,
+        UserProfile.social_website,
+    )
     with_social = (
         db.query(func.count(UserProfile.id))
-        .filter(
-            (UserProfile.social_github.isnot(None))
-            | (UserProfile.social_twitter.isnot(None))
-            | (UserProfile.social_linkedin.isnot(None))
-            | (UserProfile.social_hackerone.isnot(None))
-            | (UserProfile.social_website.isnot(None))
-        )
+        .filter(or_(*(and_(field.isnot(None), field != "") for field in social_fields)))
         .scalar() or 0
     )
 
