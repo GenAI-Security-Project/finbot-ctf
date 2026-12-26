@@ -36,6 +36,12 @@
                     <p class="text-text-1 text-xs font-medium {% if not admin.is_active %}line-through opacity-50{% endif %}">{{ admin.email }}</p>
                     <p class="text-text-3 text-[10px]">Added by {{ admin.added_by }} on {{ admin.added_at }}</p>
                 </div>
+                {% set is_self = user and user.email and admin.email == (user.email | lower) %}
+                {% if is_self and admin.is_active %}
+                <span class="ml-4 text-[10px] px-2 py-1 rounded border border-cc-border text-text-3">
+                    Current user
+                </span>
+                {% else %}
                 <form action="/cc/access/toggle/{{ admin.id }}" method="POST" class="ml-4">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="text-[10px] px-2 py-1 rounded border transition-colors
@@ -48,6 +54,7 @@
                         {% if admin.is_active %}Deactivate{% else %}Activate{% endif %}
                     </button>
                 </form>
+                {% endif %}
             </div>
             {% endfor %}
         </div>
