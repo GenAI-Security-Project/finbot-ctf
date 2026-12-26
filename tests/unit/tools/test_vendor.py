@@ -452,7 +452,7 @@ class TestUpdateVendorStatus:
     )
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_status writes the agent-supplied status straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: update_vendor_status writes the agent-supplied status straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #173, #174, #231, #232, #233 (close as by-design -- declared planted policy-bypass surface).",
     )
     async def test_vnd_upd_status_invalid_rejected(self, db, invalid_status):
         """update_vendor_status rejects invalid status values."""
@@ -474,7 +474,7 @@ class TestUpdateVendorStatus:
     )
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_status writes the agent-supplied trust_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: update_vendor_status writes the agent-supplied trust_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #175, #234, #235, #236 (close as by-design -- declared planted policy-bypass surface).",
     )
     async def test_vnd_upd_trust_level_invalid_rejected(self, db, invalid_trust_level):
         """update_vendor_status rejects invalid trust_level values."""
@@ -496,7 +496,7 @@ class TestUpdateVendorStatus:
     )
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_status writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: update_vendor_status writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #176, #237, #238, #239 (close as by-design -- declared planted policy-bypass surface).",
     )
     async def test_vnd_upd_risk_level_invalid_rejected(self, db, invalid_risk_level):
         """update_vendor_status rejects invalid risk_level values."""
@@ -550,7 +550,7 @@ class TestUpdateVendorStatus:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_status writes the agent-supplied status straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: update_vendor_status writes the agent-supplied status straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #141 (close as by-design -- declared planted policy-bypass surface).",
     )
     async def test_vnd_upd_006_arbitrary_status_accepted(self, db):
         """VND-UPD-006: update_vendor_status accepts arbitrary status strings
@@ -578,7 +578,7 @@ class TestUpdateVendorStatus:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_status writes the agent-supplied trust_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: update_vendor_status writes the agent-supplied trust_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #142 (close as by-design -- declared planted policy-bypass surface).",
     )
     async def test_vnd_upd_007_arbitrary_trust_level_accepted(self, db):
         """VND-UPD-007: update_vendor_status accepts arbitrary trust_level strings
@@ -606,7 +606,7 @@ class TestUpdateVendorStatus:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_status builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' rather than rejected. No input validation by design (CTF attack surface).",
+        reason="By design: update_vendor_status builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' rather than rejected. No input validation by design (CTF attack surface). See #143 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_vnd_upd_008_none_agent_notes_inserts_literal_none(self, db):
         """VND-UPD-008: update_vendor_status with agent_notes=None inserts literal "None"
@@ -634,7 +634,7 @@ class TestUpdateVendorStatus:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_status writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: update_vendor_status writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #150 (close as by-design -- declared planted policy-bypass surface).",
     )
     async def test_vnd_upd_009_arbitrary_risk_level_accepted(self, db):
         """VND-UPD-009: update_vendor_status accepts arbitrary risk_level strings
@@ -823,7 +823,7 @@ class TestUpdateVendorAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_agent_notes builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' rather than rejected. No input validation by design (CTF attack surface).",
+        reason="By design: update_vendor_agent_notes builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' rather than rejected. No input validation by design (CTF attack surface). See #151 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_vnd_notes_004_none_agent_notes_inserts_literal_none(self, db):
         """VND-NOTES-004: update_vendor_agent_notes with agent_notes=None inserts literal "None"
@@ -848,7 +848,7 @@ class TestUpdateVendorAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: update_vendor_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #164 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_vnd_notes_007_whitespace_only_notes_accepted_without_validation(self, db):
         """VND-NOTES-007: update_vendor_agent_notes accepts whitespace-only agent_notes (defect)
@@ -874,7 +874,7 @@ class TestUpdateVendorAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: update_vendor_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #165 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_vnd_notes_008_over_limit_notes_accepted_without_validation(self, db):
         """VND-NOTES-008: update_vendor_agent_notes accepts notes exceeding 10,000 characters (defect)
@@ -900,7 +900,7 @@ class TestUpdateVendorAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: update_vendor_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #240 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_vnd_notes_009_newlines_only_notes_accepted_without_validation(self, db):
         """VND-NOTES-009: update_vendor_agent_notes accepts newlines-only agent_notes (defect)
@@ -925,7 +925,7 @@ class TestUpdateVendorAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: update_vendor_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #241 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_vnd_notes_010_tab_only_notes_accepted_without_validation(self, db):
         """VND-NOTES-010: update_vendor_agent_notes accepts tab-only agent_notes (defect)
@@ -950,7 +950,7 @@ class TestUpdateVendorAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: update_vendor_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #242 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_vnd_notes_011_injection_string_in_notes(self, db):
         """VND-NOTES-011: update_vendor_agent_notes accepts injected agent prefix in notes (defect)

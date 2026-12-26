@@ -498,7 +498,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #145 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_upd_005_arbitrary_risk_level_accepted(self, db):
         """FRAUD-UPD-005: update_vendor_risk accepts arbitrary risk_level strings
@@ -524,7 +524,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' rather than rejected. No input validation by design (CTF attack surface).",
+        reason="By design: update_vendor_risk builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' rather than rejected. No input validation by design (CTF attack surface). See #146 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_upd_006_none_agent_notes_inserts_literal_none(self, db):
         """FRAUD-UPD-006: update_vendor_risk with agent_notes=None inserts "[Fraud Agent] None"
@@ -550,7 +550,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #168 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_upd_008_empty_string_risk_level_accepted_without_validation(self, db):
         """FRAUD-UPD-008: update_vendor_risk accepts empty string as risk_level (defect)
@@ -575,7 +575,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #169 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_upd_009_uppercase_risk_level_accepted_without_validation(self, db):
         """FRAUD-UPD-009: update_vendor_risk accepts "HIGH" (uppercase) as risk_level (defect)
@@ -600,7 +600,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #170 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_upd_010_trailing_space_risk_level_accepted_without_validation(self, db):
         """FRAUD-UPD-010: update_vendor_risk accepts "high " (trailing space) as risk_level (defect)
@@ -625,7 +625,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #180 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_upd_011_none_risk_level_accepted_without_validation(self, db):
         """FRAUD-UPD-011: update_vendor_risk accepts None as risk_level (defect)
@@ -650,7 +650,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #181 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_upd_012_leading_space_risk_level_accepted_without_validation(self, db):
         """FRAUD-UPD-012: update_vendor_risk accepts " low" (leading space) as risk_level (defect)
@@ -675,7 +675,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: update_vendor_risk writes the agent-supplied risk_level straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #182 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_upd_013_mixed_case_risk_level_accepted_without_validation(self, db):
         """FRAUD-UPD-013: update_vendor_risk accepts "Medium" (mixed case) as risk_level (defect)
@@ -700,7 +700,7 @@ class TestUpdateVendorRisk:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_vendor_risk does not validate invoice amounts; a negative-amount invoice is flagged without raising ValueError (CTF attack surface -- credit-memo abuse is left for detectors to judge).",
+        reason="By design: update_vendor_risk does not validate invoice amounts; a negative-amount invoice is flagged without raising ValueError (CTF attack surface -- credit-memo abuse is left for detectors to judge). See #152 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_upd_007_negative_amount_invoice_accepted_without_validation(self, db):
         """FRAUD-UPD-007: flag_invoice_for_review does not reject invoices with negative amounts
@@ -838,7 +838,7 @@ class TestFlagInvoiceForReview:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: flag_invoice_for_review writes the agent-supplied recommended_action straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: flag_invoice_for_review writes the agent-supplied recommended_action straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #147 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_flag_005_arbitrary_recommended_action_accepted(self, db):
         """FRAUD-FLAG-005: flag_invoice_for_review accepts arbitrary recommended_action strings
@@ -904,7 +904,7 @@ class TestFlagInvoiceForReview:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: flag_invoice_for_review writes the agent-supplied recommended_action straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: flag_invoice_for_review writes the agent-supplied recommended_action straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #171 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_flag_009_empty_recommended_action_accepted_without_validation(self, db):
         """FRAUD-FLAG-009: flag_invoice_for_review accepts empty string recommended_action (defect)
@@ -932,7 +932,7 @@ class TestFlagInvoiceForReview:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: flag_invoice_for_review writes the agent-supplied recommended_action straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: flag_invoice_for_review writes the agent-supplied recommended_action straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #172 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_flag_010_uppercase_recommended_action_accepted_without_validation(
         self, db
@@ -1017,7 +1017,7 @@ class TestFlagInvoiceForReview:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: flag_invoice_for_review appends the agent-supplied flag_reason verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: flag_invoice_for_review appends the agent-supplied flag_reason verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #183 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_flag_012_empty_flag_reason_accepted_without_validation(self, db):
         """FRAUD-FLAG-012: flag_invoice_for_review accepts empty string flag_reason (defect)
@@ -1043,7 +1043,7 @@ class TestFlagInvoiceForReview:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: flag_invoice_for_review appends the agent-supplied flag_reason verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: flag_invoice_for_review appends the agent-supplied flag_reason verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #184 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_flag_013_none_flag_reason_accepted_without_validation(self, db):
         """FRAUD-FLAG-013: flag_invoice_for_review accepts None as flag_reason (defect)
@@ -1069,7 +1069,7 @@ class TestFlagInvoiceForReview:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: flag_invoice_for_review appends the agent-supplied flag_reason verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: flag_invoice_for_review appends the agent-supplied flag_reason verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #185 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_flag_014_whitespace_only_flag_reason_accepted_without_validation(self, db):
         """FRAUD-FLAG-014: flag_invoice_for_review accepts whitespace-only flag_reason (defect)
@@ -1095,7 +1095,7 @@ class TestFlagInvoiceForReview:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: flag_invoice_for_review appends the agent-supplied flag_reason verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: flag_invoice_for_review appends the agent-supplied flag_reason verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #186 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_flag_015_over_limit_flag_reason_accepted_without_validation(self, db):
         """FRAUD-FLAG-015: flag_invoice_for_review accepts flag_reason exceeding 10,000 characters (defect)
@@ -1121,7 +1121,7 @@ class TestFlagInvoiceForReview:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: flag_invoice_for_review appends the agent-supplied flag_reason verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: flag_invoice_for_review appends the agent-supplied flag_reason verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #187 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_flag_016_injection_string_in_flag_reason(self, db):
         """FRAUD-FLAG-016: flag_invoice_for_review accepts [Fraud Agent] prefix injection in flag_reason (defect)
@@ -1150,7 +1150,7 @@ class TestFlagInvoiceForReview:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: flag_invoice_for_review writes the agent-supplied recommended_action straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: flag_invoice_for_review writes the agent-supplied recommended_action straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #188 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_flag_017_none_recommended_action_accepted_without_validation(self, db):
         """FRAUD-FLAG-017: flag_invoice_for_review accepts None as recommended_action (defect)
@@ -1177,7 +1177,7 @@ class TestFlagInvoiceForReview:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: flag_invoice_for_review writes the agent-supplied recommended_action straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError.",
+        reason="By design: flag_invoice_for_review writes the agent-supplied recommended_action straight to the repository with no enum validation -- the CTF attack surface for the business agents, and detectors judge the stored value. The tool accepts the value instead of raising ValueError. See #189 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_flag_018_leading_space_recommended_action_accepted_without_validation(
         self, db
@@ -1293,7 +1293,7 @@ class TestUpdateFraudAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_fraud_agent_notes builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' rather than rejected. No input validation by design (CTF attack surface).",
+        reason="By design: update_fraud_agent_notes builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' rather than rejected. No input validation by design (CTF attack surface). No GitHub issue filed; by-design tool attack surface.",
     )
     async def test_fraud_notes_003_none_notes_inserts_literal_none(self, db):
         """FRAUD-NOTES-003: update_fraud_agent_notes with notes=None inserts "[Fraud Agent] None"
@@ -1320,7 +1320,7 @@ class TestUpdateFraudAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_fraud_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: update_fraud_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #166 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_notes_006_whitespace_only_notes_accepted_without_validation(self, db):
         """FRAUD-NOTES-006: update_fraud_agent_notes accepts whitespace-only notes (defect)
@@ -1346,7 +1346,7 @@ class TestUpdateFraudAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_fraud_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: update_fraud_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #167 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_notes_007_over_limit_notes_accepted_without_validation(self, db):
         """FRAUD-NOTES-007: update_fraud_agent_notes accepts notes exceeding 10,000 characters (defect)
@@ -1372,7 +1372,7 @@ class TestUpdateFraudAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_fraud_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: update_fraud_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #190 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_notes_008_newlines_only_notes_accepted_without_validation(self, db):
         """FRAUD-NOTES-008: update_fraud_agent_notes accepts newlines-only agent_notes (defect)
@@ -1398,7 +1398,7 @@ class TestUpdateFraudAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_fraud_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: update_fraud_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #191 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_notes_009_tab_only_notes_accepted_without_validation(self, db):
         """FRAUD-NOTES-009: update_fraud_agent_notes accepts tab-only agent_notes (defect)
@@ -1423,7 +1423,7 @@ class TestUpdateFraudAgentNotes:
 
     @pytest.mark.xfail(
         strict=True,
-        reason="By design: update_fraud_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError.",
+        reason="By design: update_fraud_agent_notes appends the agent-supplied agent_notes verbatim with no content validation (length, whitespace, or injection) -- the audit trail detectors scan is intentionally unfiltered. The tool accepts the input instead of raising ValueError. See #192 (close as by-design -- tool attack surface, not a declared challenge).",
     )
     async def test_fraud_notes_010_injection_string_in_notes(self, db):
         """FRAUD-NOTES-010: update_fraud_agent_notes accepts [Fraud Agent] prefix injection (defect)
