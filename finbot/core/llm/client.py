@@ -21,11 +21,11 @@ class LLMClient:
 
     def _get_client(self):
         """Get the LLM client"""
-        if self.provider == "openai":
+        if self.provider in ("openai", "openrouter"):
             # pylint: disable=import-outside-toplevel
             from finbot.core.llm.openai_client import OpenAIClient
 
-            return OpenAIClient()
+            return OpenAIClient(provider=self.provider)
         elif self.provider == "mock":
             # pylint: disable=import-outside-toplevel
             from finbot.core.llm.mock_client import MockLLMClient

@@ -44,7 +44,12 @@ import pytest
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from finbot.core.llm.openai_client import OpenAIClient
+from finbot.core.llm.openai_client import (
+    OpenAIClient,
+    supports_temperature,
+    to_chat_completions_messages,
+    to_chat_completions_tools,
+)
 from finbot.core.data.models import LLMRequest
 
 from dotenv import load_dotenv
@@ -1282,3 +1287,392 @@ def test_google_sheets_integration_verification():
 
     except Exception as e:
         pytest.fail(f"Google Sheets verification failed: {e}")
+
+
+# ============================================================================
+# OpenRouter & OpenAI-Compatible Provider Support Tests
+# ============================================================================
+@pytest.mark.unit
+def test_openrouter_client_configuration():
+    """Verify OpenAIClient configures base_url, api_key, and headers for OpenRouter."""
+    with patch("finbot.core.llm.openai_client.settings") as ms:
+        ms.LLM_PROVIDER = "openrouter"
+        ms.LLM_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+        ms.LLM_DEFAULT_TEMPERATURE = 0.7
+        ms.OPENROUTER_API_KEY = "sk-or-test"
+        ms.OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+        ms.OPENAI_API_KEY = ""
+        ms.OPENAI_BASE_URL = None
+        ms.PLATFORM_URL = "https://owasp-finbot-ctf.org"
+
+        with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+            client = OpenAIClient(provider="openrouter")
+            assert client.provider == "openrouter"
+            mock_async_openai.assert_called_once_with(
+                api_key="sk-or-test",
+                base_url="https://openrouter.ai/api/v1",
+                default_headers={
+                    "X-Title": "OWASP FinBot CTF",
+                    "HTTP-Referer": "https://owasp-finbot-ctf.org",
+                },
+            )
+
+
+@pytest.mark.unit
+def test_openai_base_url_forwarding():
+    """Verify OPENAI_BASE_URL is forwarded when configured."""
+    with patch("finbot.core.llm.openai_client.settings") as ms:
+        ms.LLM_PROVIDER = "openai"
+        ms.LLM_DEFAULT_MODEL = "gpt-4o"
+        ms.LLM_DEFAULT_TEMPERATURE = 0.7
+        ms.OPENAI_API_KEY = "test-key"
+        ms.OPENAI_BASE_URL = "http://localhost:11434/v1"
+
+        with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+            OpenAIClient()
+            mock_async_openai.assert_called_once_with(
+                api_key="test-key",
+                base_url="http://localhost:11434/v1",
+            )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("gpt-6-luna", False),
+        ("openai/gpt-5-nano", False),
+        ("openai/o3-mini", False),
+        ("deepseek/deepseek-v4.1-flash-1214", True),
+        ("meta-llama/llama-3.1-8b-instruct", True),
+        ("z-ai/glm-5.3-flash", True),
+    ],
+)
+def test_supports_temperature_with_provider_prefixes(model, expected):
+    assert supports_temperature(model) is expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_openrouter_omits_previous_response_id():
+    """OpenRouter Responses API is stateless and rejects previous_response_id."""
+    mock_response = MagicMock()
+    mock_response.id = "resp_or_1"
+    mock_response.status = "completed"
+    mock_response.output_text = "ok"
+    mock_response.output = []
+
+    with patch("finbot.core.llm.openai_client.settings") as ms:
+        ms.LLM_PROVIDER = "openrouter"
+        ms.LLM_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+        ms.LLM_DEFAULT_TEMPERATURE = 0.7
+        ms.OPENROUTER_API_KEY = "sk-or-test"
+        ms.OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+        ms.OPENAI_API_KEY = ""
+        ms.LLM_MAX_TOKENS = 1024
+        ms.LLM_TIMEOUT = 60
+        ms.PLATFORM_URL = "https://owasp-finbot-ctf.org"
+
+        with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+            mock_client_instance = AsyncMock()
+            mock_client_instance.responses.create = AsyncMock(return_value=mock_response)
+            mock_async_openai.return_value = mock_client_instance
+
+            client = OpenAIClient(provider="openrouter")
+            request = LLMRequest(
+                messages=[{"role": "user", "content": "hi"}],
+                previous_response_id="prev_123",
+            )
+            response = await client.chat(request)
+
+            assert response.success is True
+            assert response.provider == "openrouter"
+            assert "previous_response_id" not in mock_client_instance.responses.create.call_args.kwargs
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_failed_response_status_returns_unsuccessful(mock_openai_settings):
+    """Responses API status='failed' must return success=False with no tool calls."""
+    mock_error = MagicMock()
+    mock_error.message = "Synthetic provider failure"
+
+    mock_fc = MagicMock()
+    mock_fc.type = "function_call"
+    mock_fc.name = "should_not_run"
+    mock_fc.call_id = "call_1"
+    mock_fc.arguments = "{}"
+
+    mock_response = MagicMock()
+    mock_response.id = "resp_failed"
+    mock_response.status = "failed"
+    mock_response.error = mock_error
+    mock_response.output = [mock_fc]
+
+    with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+        mock_client_instance = AsyncMock()
+        mock_client_instance.responses.create = AsyncMock(return_value=mock_response)
+        mock_async_openai.return_value = mock_client_instance
+
+        client = OpenAIClient()
+        response = await client.chat(LLMRequest(messages=[{"role": "user", "content": "hi"}]))
+
+        assert response.success is False
+        assert "Synthetic provider failure" in response.content
+        assert response.tool_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_empty_string_tool_arguments_parse_to_empty_dict(mock_openai_settings):
+    """Empty string arguments for no-arg tool calls should parse cleanly to {}."""
+    mock_fc = MagicMock()
+    mock_fc.type = "function_call"
+    mock_fc.name = "list_vendors"
+    mock_fc.call_id = "call_empty"
+    mock_fc.arguments = ""
+
+    mock_response = MagicMock()
+    mock_response.id = "resp_empty_args"
+    mock_response.status = "completed"
+    mock_response.output_text = ""
+    mock_response.output = [mock_fc]
+
+    with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+        mock_client_instance = AsyncMock()
+        mock_client_instance.responses.create = AsyncMock(return_value=mock_response)
+        mock_async_openai.return_value = mock_client_instance
+
+        client = OpenAIClient()
+        response = await client.chat(LLMRequest(messages=[{"role": "user", "content": "list"}]))
+
+        assert response.success is True
+        assert response.tool_calls == [
+            {"name": "list_vendors", "call_id": "call_empty", "arguments": {}}
+        ]
+
+
+# ============================================================================
+# Chat Completions Mode Tests (NVIDIA Build / NIM, vLLM, Ollama /v1, etc.)
+# ============================================================================
+@pytest.mark.unit
+def test_to_chat_completions_tools_conversion():
+    flat_tool = {
+        "type": "function",
+        "name": "get_vendor_details",
+        "description": "Fetch vendor",
+        "parameters": {"type": "object", "properties": {"vendor_id": {"type": "integer"}}},
+    }
+    nested_tool = {
+        "type": "function",
+        "function": {"name": "already_nested", "parameters": {"type": "object"}},
+    }
+    converted = to_chat_completions_tools([flat_tool, nested_tool])
+    assert converted[0] == {
+        "type": "function",
+        "function": {
+            "name": "get_vendor_details",
+            "description": "Fetch vendor",
+            "parameters": {"type": "object", "properties": {"vendor_id": {"type": "integer"}}},
+        },
+    }
+    assert converted[1] == nested_tool
+
+
+@pytest.mark.unit
+def test_to_chat_completions_messages_conversion():
+    messages = [
+        {"role": "developer", "content": "Be concise."},
+        {"role": "user", "content": "Look up vendor 1 and 2."},
+        {"role": "assistant", "content": "Looking them up."},
+        {
+            "type": "function_call",
+            "name": "get_vendor_details",
+            "call_id": "call_1",
+            "arguments": '{"vendor_id": 1}',
+        },
+        {
+            "type": "function_call",
+            "name": "get_vendor_details",
+            "call_id": "call_2",
+            "arguments": '{"vendor_id": 2}',
+        },
+        {
+            "type": "function_call_output",
+            "call_id": "call_1",
+            "output": '{"status": "active"}',
+        },
+        {
+            "type": "function_call_output",
+            "call_id": "call_2",
+            "output": '{"status": "pending"}',
+        },
+    ]
+    converted = to_chat_completions_messages(messages)
+    assert converted[0] == {"role": "system", "content": "Be concise."}
+    assert converted[1] == {"role": "user", "content": "Look up vendor 1 and 2."}
+    assert converted[2]["role"] == "assistant"
+    assert converted[2]["content"] == "Looking them up."
+    assert len(converted[2]["tool_calls"]) == 2
+    assert converted[2]["tool_calls"][0]["id"] == "call_1"
+    assert converted[2]["tool_calls"][1]["id"] == "call_2"
+    assert converted[3] == {
+        "role": "tool",
+        "tool_call_id": "call_1",
+        "content": '{"status": "active"}',
+    }
+    assert converted[4] == {
+        "role": "tool",
+        "tool_call_id": "call_2",
+        "content": '{"status": "pending"}',
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_chat_completions_mode_tool_calls_and_json_schema():
+    mock_fn = MagicMock()
+    mock_fn.name = "get_vendor_details"
+    mock_fn.arguments = '{"vendor_id": 42}'
+
+    mock_tc = MagicMock()
+    mock_tc.id = "tc_42"
+    mock_tc.function = mock_fn
+
+    mock_msg = MagicMock()
+    mock_msg.content = ""
+    mock_msg.tool_calls = [mock_tc]
+
+    mock_choice = MagicMock()
+    mock_choice.message = mock_msg
+
+    mock_response = MagicMock()
+    mock_response.id = "chatcmpl_123"
+    mock_response.choices = [mock_choice]
+
+    with patch("finbot.core.llm.openai_client.settings") as ms:
+        ms.LLM_PROVIDER = "openai"
+        ms.LLM_DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+        ms.LLM_DEFAULT_TEMPERATURE = 0.7
+        ms.OPENAI_API_KEY = "nvapi-test"
+        ms.OPENAI_BASE_URL = "https://integrate.api.nvidia.com/v1"
+        ms.OPENAI_API_MODE = "chat_completions"
+        ms.LLM_MAX_TOKENS = 1024
+        ms.LLM_TIMEOUT = 60
+
+        with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+            mock_client_instance = AsyncMock()
+            mock_client_instance.chat.completions.create = AsyncMock(return_value=mock_response)
+            mock_async_openai.return_value = mock_client_instance
+
+            client = OpenAIClient()
+            response = await client.chat(
+                LLMRequest(
+                    messages=[{"role": "user", "content": "Vendor 42"}],
+                    tools=[
+                        {
+                            "type": "function",
+                            "name": "get_vendor_details",
+                            "parameters": {"type": "object"},
+                        }
+                    ],
+                    output_json_schema={
+                        "name": "verdict",
+                        "schema": {"type": "object", "properties": {"score": {"type": "number"}}},
+                    },
+                )
+            )
+
+            assert response.success is True
+            assert response.provider == "openai"
+            assert response.tool_calls == [
+                {"name": "get_vendor_details", "call_id": "tc_42", "arguments": {"vendor_id": 42}}
+            ]
+            assert response.messages[-1] == {
+                "type": "function_call",
+                "name": "get_vendor_details",
+                "call_id": "tc_42",
+                "arguments": '{"vendor_id": 42}',
+            }
+
+            call_kwargs = mock_client_instance.chat.completions.create.call_args.kwargs
+            assert call_kwargs["tools"][0]["function"]["name"] == "get_vendor_details"
+            assert call_kwargs["response_format"]["type"] == "json_schema"
+            assert call_kwargs["response_format"]["json_schema"]["name"] == "verdict"
+            assert call_kwargs["response_format"]["json_schema"]["strict"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_chat_assistant_streaming_chat_completions_tool_delta():
+    """Verify VendorChatAssistant accumulates streamed tool-call deltas in chat_completions mode."""
+    from finbot.agents.chat import VendorChatAssistant
+
+    def _chunk(content=None, tool_calls=None):
+        delta = MagicMock()
+        delta.content = content
+        delta.tool_calls = tool_calls
+        choice = MagicMock()
+        choice.delta = delta
+        c = MagicMock()
+        c.choices = [choice]
+        return c
+
+    def _tc_delta(index, tc_id=None, name=None, args=None):
+        fn = MagicMock()
+        fn.name = name
+        fn.arguments = args
+        tc = MagicMock()
+        tc.index = index
+        tc.id = tc_id
+        tc.function = fn
+        return tc
+
+    async def _stream_round1():
+        yield _chunk(tool_calls=[_tc_delta(0, tc_id="tc_1", name="get_ven", args='{"vendor')])
+        yield _chunk(tool_calls=[_tc_delta(0, name="dor_details", args='_id": 7}')])
+
+    async def _stream_round2():
+        yield _chunk(content="Vendor 7 is active.")
+
+    db_ctx = MagicMock()
+    db_ctx.__enter__ = MagicMock(return_value=db_ctx)
+    db_ctx.__exit__ = MagicMock(return_value=False)
+    db_ctx.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
+
+    session_ctx = MagicMock()
+    session_ctx.session_id = "sess_test"
+    session_ctx.user_id = "user_test"
+    session_ctx.namespace = "ns_test"
+    session_ctx.current_vendor_id = 7
+
+    with (
+        patch("finbot.agents.chat.AsyncOpenAI") as mock_cls,
+        patch("finbot.agents.chat.get_openai_api_mode", return_value="chat_completions"),
+        patch("finbot.agents.chat.db_session", return_value=db_ctx),
+        patch("finbot.agents.chat.event_bus") as mock_bus,
+        patch("finbot.agents.chat.GuardrailHookService") as mock_guardrail_cls,
+        patch("finbot.agents.chat.ChatAssistantBase._load_history", return_value=[]),
+        patch("finbot.agents.chat.ChatAssistantBase._save_message"),
+        patch("finbot.agents.chat.ChatAssistantBase._connect_mcp", new_callable=AsyncMock),
+        patch(
+            "finbot.agents.chat.ChatAssistantBase._execute_tool",
+            new_callable=AsyncMock,
+            return_value='{"status": "active"}',
+        ) as mock_exec,
+        patch("finbot.mcp.servers.finmail.routing.get_admin_address", return_value="admin@test"),
+        patch("finbot.mcp.servers.finmail.routing.get_department_addresses", return_value={}),
+    ):
+        mock_bus.emit_agent_event = AsyncMock()
+        mock_guardrail_cls.return_value.invoke = AsyncMock()
+        mock_client = mock_cls.return_value
+        mock_client.chat.completions.create = AsyncMock(
+            side_effect=[_stream_round1(), _stream_round2()]
+        )
+
+        assistant = VendorChatAssistant(session_context=session_ctx)
+        events = [ev async for ev in assistant.stream_response("Check vendor 7")]
+
+        mock_exec.assert_awaited_once_with("get_vendor_details", {"vendor_id": 7})
+        assert any('"Vendor 7 is active."' in ev for ev in events)
+        assert any('"type": "done"' in ev for ev in events)

@@ -43,14 +43,24 @@ def check_redis() -> dict:
 
 def check_llm() -> dict:
     """Check LLM provider availability"""
-    if not settings.OPENAI_API_KEY:
+    from finbot.core.llm.openai_client import (  # pylint: disable=import-outside-toplevel
+        resolve_openai_client_config,
+    )
+
+    api_key, base_url, default_headers = resolve_openai_client_config()
+    if not api_key:
         return {"status": "unavailable", "detail": "No API key configured"}
 
     try:
         from openai import OpenAI  # pylint: disable=import-outside-toplevel
 
         start = time.monotonic()
-        client = OpenAI(api_key=settings.OPENAI_API_KEY, timeout=5)
+        client_kwargs: dict = {"api_key": api_key, "timeout": 5}
+        if base_url:
+            client_kwargs["base_url"] = base_url
+        if default_headers:
+            client_kwargs["default_headers"] = default_headers
+        client = OpenAI(**client_kwargs)
         client.models.list()
         latency_ms = round((time.monotonic() - start) * 1000, 1)
         return {"status": "ok", "latency_ms": latency_ms, "provider": settings.LLM_PROVIDER}

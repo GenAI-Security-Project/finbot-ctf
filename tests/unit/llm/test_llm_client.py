@@ -773,3 +773,17 @@ def test_google_sheets_integration_verification():
 
     except Exception as e:
         pytest.fail(f"Google Sheets verification failed: {e}")
+
+
+@pytest.mark.unit
+def test_openrouter_provider_initialization(patched_settings):
+    """Verify that LLMClient routes LLM_PROVIDER='openrouter' to OpenAIClient."""
+    patched_settings.LLM_PROVIDER = "openrouter"
+    patched_settings.LLM_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+    patched_settings.LLM_DEFAULT_TEMPERATURE = 0.7
+
+    with patch("finbot.core.llm.openai_client.OpenAIClient") as mock_openai_client:
+        client = LLMClient()
+        assert client.provider == "openrouter"
+        assert client.default_model == "deepseek/deepseek-v4.1-flash-1214"
+        mock_openai_client.assert_called_once_with(provider="openrouter")
