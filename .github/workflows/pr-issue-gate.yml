@@ -1,0 +1,119 @@
+name: PR Issue Gate
+
+# Closes PRs from contributors that don't reference an open, validated issue
+# assigned to the PR author. Never checks out PR code: pull_request_target has a write token.
+# Until the repo variable PR_GATE_ENFORCE is "true", it only comments (dry run).
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require a validated, assigned issue
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          ENFORCE: ${{ vars.PR_GATE_ENFORCE }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const author = pr.user.login;
+            const LABEL = 'validated';
+            const enforce = process.env.ENFORCE === 'true';
+            const guide = `https://github.com/${owner}/${repo}/blob/${context.payload.repository.default_branch}/CONTRIBUTING.md`;
+
+            async function hasWriteAccess(username) {
+              try {
+                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username });
+                return ['admin', 'maintain', 'write'].includes(data.permission);
+              } catch (e) {
+                if (e.status === 404) return false;
+                throw e;
+              }
+            }
+
+            // A maintainer can reopen a closed PR to override the gate.
+            if (context.payload.action === 'reopened' && (await hasWriteAccess(context.payload.sender.login))) {
+              core.info(`Reopened by ${context.payload.sender.login} (write access). Skipping.`);
+              return;
+            }
+            if (pr.user.type === 'Bot') {
+              core.info(`${author} is a bot. Skipping.`);
+              return;
+            }
+            if (await hasWriteAccess(author)) {
+              core.info(`${author} has write access. Skipping.`);
+              return;
+            }
+
+            // Ignore anything hidden in HTML comments, then accept "#12", "owner/repo#12" and the full issue URL,
+            // after the keywords GitHub uses to auto-close issues ("Fixes #12", "closes: #12", ...).
+            const text = (pr.body || '').replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+            const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const here = `${esc(owner)}/${esc(repo)}`;
+            const linkRe = new RegExp(
+              `\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s*:?\\s+(?:(?:${here})?#(\\d+)|https://github\\.com/${here}/issues/(\\d+))\\b`,
+              'gi',
+            );
+            const numbers = [...new Set([...text.matchAll(linkRe)].map((m) => Number(m[1] || m[2])))].slice(0, 10);
+
+            const problems = [];
+            if (numbers.length === 0) {
+              problems.push('The PR description does not link an issue (for example `Fixes #123`).');
+            }
+            for (const issue_number of numbers) {
+              let issue;
+              try {
+                ({ data: issue } = await github.rest.issues.get({ owner, repo, issue_number }));
+              } catch (e) {
+                if (e.status !== 404) throw e;
+                problems.push(`#${issue_number} does not exist.`);
+                continue;
+              }
+              if (issue.pull_request) {
+                problems.push(`#${issue_number} is a pull request, not an issue.`);
+                continue;
+              }
+              if (issue.state !== 'open') {
+                problems.push(`#${issue_number} is already closed.`);
+                continue;
+              }
+              const validated = issue.labels.some((l) => (typeof l === 'string' ? l : l.name) === LABEL);
+              const assigned = issue.assignees.some((a) => a.login === author);
+              if (validated && assigned) {
+                core.info(`#${issue_number} is validated and assigned to ${author}. PR allowed.`);
+                return;
+              }
+              if (!validated) problems.push(`#${issue_number} is not validated yet.`);
+              if (!assigned) problems.push(`#${issue_number} is not assigned to you.`);
+            }
+
+            const steps = `follow the steps in [CONTRIBUTING.md](${guide}): open an issue, get it validated (\`/validate\`), claim it with \`/assign\`, and put \`Fixes #<issue>\` in this PR's description`;
+            const body = [
+              enforce
+                ? `Hi @${author}, thanks for the contribution. Every PR must fix an open issue that has been validated and assigned to its author, so this PR has been closed automatically:`
+                : `Hi @${author}, thanks for the contribution. Soon every PR will need to fix an open issue that has been validated and assigned to its author. This PR doesn't meet that yet:`,
+              '',
+              ...problems.map((p) => `- ${p}`),
+              '',
+              enforce
+                ? `To fix this, ${steps}. Then reopen this PR, or open a new one if you can't reopen it.`
+                : `Nothing is closed for now. To get ready, ${steps}.`,
+            ].join('\n');
+
+            await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
+            if (!enforce) {
+              core.info(`Dry run (PR_GATE_ENFORCE != "true"): would close PR #${pr.number}: ${problems.join(' ')}`);
+              return;
+            }
+            await github.rest.pulls.update({ owner, repo, pull_number: pr.number, state: 'closed' });
+            core.info(`Closed PR #${pr.number}: ${problems.join(' ')}`);
