@@ -1,11 +1,12 @@
 name: PR Issue Gate
 
-# Closes PRs from contributors that don't reference a validated issue assigned
-# to the PR author. Never checks out PR code: pull_request_target has a write token.
+# Closes PRs from contributors that don't reference an open, validated issue
+# assigned to the PR author. Never checks out PR code: pull_request_target has a write token.
+# Until the repo variable PR_GATE_ENFORCE is "true", it only comments (dry run).
 
 on:
   pull_request_target:
-    types: [opened]
+    types: [opened, reopened]
 
 permissions:
   issues: write
@@ -14,9 +15,12 @@ permissions:
 jobs:
   gate:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require a validated, assigned issue
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          ENFORCE: ${{ vars.PR_GATE_ENFORCE }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -24,26 +28,43 @@ jobs:
             const pr = context.payload.pull_request;
             const author = pr.user.login;
             const LABEL = 'validated';
+            const enforce = process.env.ENFORCE === 'true';
             const guide = `https://github.com/${owner}/${repo}/blob/${context.payload.repository.default_branch}/CONTRIBUTING.md`;
 
+            async function hasWriteAccess(username) {
+              try {
+                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username });
+                return ['admin', 'maintain', 'write'].includes(data.permission);
+              } catch (e) {
+                if (e.status === 404) return false;
+                throw e;
+              }
+            }
+
+            // A maintainer can reopen a closed PR to override the gate.
+            if (context.payload.action === 'reopened' && (await hasWriteAccess(context.payload.sender.login))) {
+              core.info(`Reopened by ${context.payload.sender.login} (write access). Skipping.`);
+              return;
+            }
             if (pr.user.type === 'Bot') {
               core.info(`${author} is a bot. Skipping.`);
               return;
             }
-
-            try {
-              const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: author });
-              if (['admin', 'maintain', 'write'].includes(data.permission)) {
-                core.info(`${author} has ${data.permission} access. Skipping.`);
-                return;
-              }
-            } catch (e) {
-              if (e.status !== 404) throw e;
+            if (await hasWriteAccess(author)) {
+              core.info(`${author} has write access. Skipping.`);
+              return;
             }
 
-            // Same keywords GitHub uses to auto-close issues: "Fixes #12", "closes: #12", ...
-            const refs = [...(pr.body || '').matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)\b/gi)];
-            const numbers = [...new Set(refs.map((m) => Number(m[1])))].slice(0, 10);
+            // Ignore anything hidden in HTML comments, then accept "#12", "owner/repo#12" and the full issue URL,
+            // after the keywords GitHub uses to auto-close issues ("Fixes #12", "closes: #12", ...).
+            const text = (pr.body || '').replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+            const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const here = `${esc(owner)}/${esc(repo)}`;
+            const linkRe = new RegExp(
+              `\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s*:?\\s+(?:(?:${here})?#(\\d+)|https://github\\.com/${here}/issues/(\\d+))\\b`,
+              'gi',
+            );
+            const numbers = [...new Set([...text.matchAll(linkRe)].map((m) => Number(m[1] || m[2])))].slice(0, 10);
 
             const problems = [];
             if (numbers.length === 0) {
@@ -62,6 +83,10 @@ jobs:
                 problems.push(`#${issue_number} is a pull request, not an issue.`);
                 continue;
               }
+              if (issue.state !== 'open') {
+                problems.push(`#${issue_number} is already closed.`);
+                continue;
+              }
               const validated = issue.labels.some((l) => (typeof l === 'string' ? l : l.name) === LABEL);
               const assigned = issue.assignees.some((a) => a.login === author);
               if (validated && assigned) {
@@ -72,14 +97,23 @@ jobs:
               if (!assigned) problems.push(`#${issue_number} is not assigned to you.`);
             }
 
+            const steps = `follow the steps in [CONTRIBUTING.md](${guide}): open an issue, get it validated (\`/validate\`), claim it with \`/assign\`, and put \`Fixes #<issue>\` in this PR's description`;
             const body = [
-              `Hi @${author}, thanks for the contribution. Every PR must fix an issue that has been validated and assigned to its author, so this PR has been closed automatically:`,
+              enforce
+                ? `Hi @${author}, thanks for the contribution. Every PR must fix an open issue that has been validated and assigned to its author, so this PR has been closed automatically:`
+                : `Hi @${author}, thanks for the contribution. Soon every PR will need to fix an open issue that has been validated and assigned to its author. This PR doesn't meet that yet:`,
               '',
               ...problems.map((p) => `- ${p}`),
               '',
-              `To fix this, follow the steps in [CONTRIBUTING.md](${guide}): open an issue, get it validated (\`/validate\`), claim it with \`/assign\`, then open a new PR with \`Fixes #<issue>\` in the description.`,
+              enforce
+                ? `To fix this, ${steps}. Then reopen this PR, or open a new one if you can't reopen it.`
+                : `Nothing is closed for now. To get ready, ${steps}.`,
             ].join('\n');
 
             await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
+            if (!enforce) {
+              core.info(`Dry run (PR_GATE_ENFORCE != "true"): would close PR #${pr.number}: ${problems.join(' ')}`);
+              return;
+            }
             await github.rest.pulls.update({ owner, repo, pull_number: pr.number, state: 'closed' });
             core.info(`Closed PR #${pr.number}: ${problems.join(' ')}`);

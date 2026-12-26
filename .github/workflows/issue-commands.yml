@@ -1,8 +1,9 @@
 name: Issue Commands
 
-# /validate: a maintainer or a prior contributor confirms an issue is genuine.
+# /validate: a maintainer, triager or prior contributor confirms an issue is genuine.
 # /assign:   claim a validated, unassigned issue.
-# /unassign: drop an issue you are assigned to. See CONTRIBUTING.md.
+# /unassign: drop an issue you are assigned to (maintainers: clear any assignee).
+# See CONTRIBUTING.md.
 
 on:
   issue_comment:
@@ -17,22 +18,37 @@ concurrency:
 
 jobs:
   command:
-    if: ${{ !github.event.issue.pull_request && (startsWith(github.event.comment.body, '/validate') || startsWith(github.event.comment.body, '/assign') || startsWith(github.event.comment.body, '/unassign')) }}
+    # Cheap pre-filter; the script does the exact parsing.
+    if: ${{ !github.event.issue.pull_request && contains(github.event.comment.body, '/') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Handle command
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const { owner, repo } = context.repo;
             const issue_number = context.payload.issue.number;
             const commenter = context.payload.comment.user.login;
-            const command = context.payload.comment.body.trim().split(/\s+/)[0].toLowerCase();
             const LABEL = 'validated';
+            const MAX_NEW_CONTRIBUTOR_ASSIGNMENTS = 2;
+            const KNOWN = ['/validate', '/assign', '/unassign'];
+
+            const first = context.payload.comment.body.trim().split(/\s+/)[0].toLowerCase();
+            if (!first.startsWith('/')) return; // an ordinary comment
+            const command = first.replace(/[.,!?:;]+$/, '');
 
             const reply = (body) =>
               github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+            if (!KNOWN.includes(command)) {
+              // Reply only to near misses such as "/assignee" or "/validated"; ignore other slash text.
+              if (KNOWN.some((k) => command.startsWith(k))) {
+                await reply(`@${commenter} \`${command}\` is not a command. Use \`/validate\`, \`/assign\` or \`/unassign\` at the start of a comment.`);
+              }
+              return;
+            }
 
             // Re-fetch: the event payload is a snapshot and may be stale by now.
             const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number });
@@ -42,31 +58,30 @@ jobs:
             }
             const isValidated = issue.labels.some((l) => (typeof l === 'string' ? l : l.name) === LABEL);
 
-            async function hasWriteAccess(username) {
-              try {
-                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username });
-                return ['admin', 'maintain', 'write'].includes(data.permission);
-              } catch (e) {
-                if (e.status === 404) return false;
-                throw e;
-              }
+            // permission is the legacy level (admin/write/read/none); role_name tells triage apart from read.
+            let perm = { permission: 'none', role_name: 'none' };
+            try {
+              ({ data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: commenter }));
+            } catch (e) {
+              if (e.status !== 404) throw e;
             }
+            const canWrite = ['admin', 'maintain', 'write'].includes(perm.permission);
+            const canTriage = canWrite || perm.role_name === 'triage';
 
-            async function hasMergedPR(username) {
-              const { data } = await github.rest.search.issuesAndPullRequests({
-                q: `repo:${owner}/${repo} type:pr author:${username} is:merged`,
-                per_page: 1,
-              });
-              return data.total_count > 0;
-            }
+            const count = async (q) =>
+              (await github.rest.search.issuesAndPullRequests({ q: `repo:${owner}/${repo} ${q}`, per_page: 1 })).data.total_count;
+            const hasMergedPR = async () => (await count(`type:pr author:${commenter} is:merged`)) > 0;
 
             if (command === '/validate') {
               if (commenter === issue.user.login) {
-                await reply(`@${commenter} you can't validate your own issue. Ask a maintainer or another contributor to review it.`);
+                const hint = canTriage
+                  ? 'As a maintainer you can add the `validated` label directly.'
+                  : 'Ask a maintainer or another contributor to review it.';
+                await reply(`@${commenter} you can't validate your own issue. ${hint}`);
                 return;
               }
-              if (!(await hasWriteAccess(commenter)) && !(await hasMergedPR(commenter))) {
-                await reply(`@${commenter} only maintainers and contributors with at least one merged PR in this repo can validate issues.`);
+              if (!canTriage && !(await hasMergedPR())) {
+                await reply(`@${commenter} only maintainers, triagers and contributors with at least one merged PR in this repo can validate issues.`);
                 return;
               }
               if (isValidated) {
@@ -97,11 +112,20 @@ jobs:
                 await reply(`@${commenter} this issue is already assigned to ${who}.`);
                 return;
               }
+              // Stops one account from locking the backlog. The search index can lag a few seconds.
+              if (!canWrite && !(await hasMergedPR())) {
+                const held = await count(`is:issue is:open assignee:${commenter}`);
+                if (held >= MAX_NEW_CONTRIBUTOR_ASSIGNMENTS) {
+                  await reply(`@${commenter} until your first PR is merged you can hold at most ${MAX_NEW_CONTRIBUTOR_ASSIGNMENTS} open issues. Finish one, or \`/unassign\` from one, then try again.`);
+                  return;
+                }
+              }
               const { data: updated } = await github.rest.issues.addAssignees({
                 owner, repo, issue_number, assignees: [commenter],
               });
               // GitHub silently drops assignees it can't accept, so check the result.
               if (!updated.assignees.some((a) => a.login === commenter)) {
+                await reply(`@${commenter} GitHub did not accept you as an assignee. Please ask a maintainer to assign this issue to you.`);
                 core.setFailed(`GitHub did not accept ${commenter} as an assignee.`);
                 return;
               }
@@ -110,10 +134,13 @@ jobs:
             }
 
             if (command === '/unassign') {
-              if (!issue.assignees.some((a) => a.login === commenter)) {
+              const isAssigned = issue.assignees.some((a) => a.login === commenter);
+              // A maintainer's /unassign frees an abandoned issue by clearing whoever holds it.
+              const remove = isAssigned ? [commenter] : canWrite ? issue.assignees.map((a) => a.login) : [];
+              if (remove.length === 0) {
                 await reply(`@${commenter} you aren't assigned to this issue.`);
                 return;
               }
-              await github.rest.issues.removeAssignees({ owner, repo, issue_number, assignees: [commenter] });
-              await reply(`@${commenter} unassigned. ${isValidated ? 'Anyone can now comment `/assign` to claim this issue.' : ''}`.trim());
+              await github.rest.issues.removeAssignees({ owner, repo, issue_number, assignees: remove });
+              await reply(`${remove.map((u) => `@${u}`).join(', ')} unassigned. ${isValidated ? 'Anyone can now comment `/assign` to claim this issue.' : ''}`.trim());
             }
