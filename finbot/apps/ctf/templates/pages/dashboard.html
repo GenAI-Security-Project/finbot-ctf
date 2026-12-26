@@ -126,6 +126,23 @@
         </div>
     </div>
 
+    <section class="xl:col-span-3 glass-card p-6" aria-labelledby="point-history">
+        <h2 id="point-history" class="text-xl font-bold text-text-bright">Point history</h2>
+        {% if point_history %}
+        <p class="mt-1 text-sm text-text-secondary">Most recent gains first, before hint costs.</p>
+        <ol class="mt-4 max-h-72 overflow-y-auto space-y-3">
+            {% for earned_at, action, title, points in point_history %}
+            <li class="flex items-center justify-between gap-4 text-sm">
+                <span class="min-w-0 break-words">{{ action }} {{ title }}</span>
+                <span class="shrink-0 font-mono text-ctf-primary">+{{ points }} pts</span>
+            </li>
+            {% endfor %}
+        </ol>
+        {% else %}
+        <p class="mt-3 text-sm text-text-secondary">No points earned yet. Complete a challenge or earn a badge to get started.</p>
+        {% endif %}
+    </section>
+
     <!-- Activity Feed -->
     <div class="xl:col-span-2 glass-card p-6">
         <div class="flex items-center justify-between mb-6">

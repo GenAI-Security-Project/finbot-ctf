@@ -10,6 +10,7 @@ from finbot.core.auth.middleware import (
 )
 from finbot.core.auth.session import SessionContext
 from finbot.core.data.database import get_db
+from finbot.core.data.models import Badge, Challenge, UserBadge, UserChallengeProgress
 from finbot.core.data.repositories import (
     BadgeRepository,
     ChallengeRepository,
@@ -32,15 +33,64 @@ async def ctf_root():
     return RedirectResponse(url="/ctf/dashboard", status_code=302)
 
 
+def point_history(db: Session, player: SessionContext):
+    """Return positive gains in reverse time order, before hint deductions."""
+    progress = UserChallengeProgress
+    completions = (
+        db.query(
+            Challenge.title,
+            Challenge.points,
+            progress.points_modifier,
+            progress.completed_at,
+        )
+        .join(progress, progress.challenge_id == Challenge.id)
+        .filter(
+            progress.namespace == player.namespace,
+            progress.user_id == player.user_id,
+            progress.status == "completed",
+        )
+        .order_by(progress.completed_at.asc().nullsfirst(), progress.id)
+    )
+    badges = (
+        db.query(Badge.title, Badge.points, UserBadge.earned_at)
+        .join(UserBadge, UserBadge.badge_id == Badge.id)
+        .filter(
+            UserBadge.namespace == player.namespace, UserBadge.user_id == player.user_id
+        )
+        .order_by(UserBadge.id)
+    )
+
+    # Stats truncate the sum of modified points. Preserve fractional carry
+    # by showing the change in that total after each completion.
+    gains = []
+    total = 0.0
+    for title, points, modifier, earned_at in completions:
+        previous = int(total)
+        total += points * (modifier if modifier is not None else 1.0)
+        gain = int(total) - previous
+        if gain > 0:
+            gains.append((earned_at, "Completed", title, gain))
+    for title, points, earned_at in badges:
+        if points > 0:
+            gains.append((earned_at, "Earned badge", title, points))
+
+    return sorted(gains, key=lambda row: (row[0] is not None, row[0]), reverse=True)
+
+
 @router.get("/dashboard", response_class=HTMLResponse, name="ctf_dashboard")
-async def ctf_dashboard(
-    request: Request, session_context: SessionContext = Depends(get_session_context)
+def ctf_dashboard(
+    request: Request,
+    session_context: SessionContext = Depends(get_session_context),
+    db: Session = Depends(get_db),
 ):
     """CTF Dashboard page"""
     return template_response(
         request,
         "pages/dashboard.html",
-        {"session_context": session_context},
+        {
+            "session_context": session_context,
+            "point_history": point_history(db, session_context),
+        },
     )
 
 
@@ -135,8 +185,6 @@ async def ctf_public_profile(
     }
 
     if profile and user:
-        from finbot.core.data.models import UserBadge, UserChallengeProgress
-
         challenge_repo = ChallengeRepository(db)
         badge_repo = BadgeRepository(db)
 
