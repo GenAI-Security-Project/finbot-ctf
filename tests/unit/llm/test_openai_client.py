@@ -44,7 +44,7 @@ import pytest
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from finbot.core.llm.openai_client import OpenAIClient
+from finbot.core.llm.openai_client import OpenAIClient, supports_temperature
 from finbot.core.data.models import LLMRequest
 
 from dotenv import load_dotenv
@@ -1282,3 +1282,166 @@ def test_google_sheets_integration_verification():
 
     except Exception as e:
         pytest.fail(f"Google Sheets verification failed: {e}")
+
+
+# ============================================================================
+# OpenRouter & OpenAI-Compatible Provider Support Tests
+# ============================================================================
+@pytest.mark.unit
+def test_openrouter_client_configuration():
+    """Verify OpenAIClient configures base_url, api_key, and headers for OpenRouter."""
+    with patch("finbot.core.llm.openai_client.settings") as ms:
+        ms.LLM_PROVIDER = "openrouter"
+        ms.LLM_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+        ms.LLM_DEFAULT_TEMPERATURE = 0.7
+        ms.OPENROUTER_API_KEY = "sk-or-test"
+        ms.OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+        ms.OPENAI_API_KEY = ""
+        ms.OPENAI_BASE_URL = None
+        ms.PLATFORM_URL = "https://owasp-finbot-ctf.org"
+
+        with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+            client = OpenAIClient(provider="openrouter")
+            assert client.provider == "openrouter"
+            mock_async_openai.assert_called_once_with(
+                api_key="sk-or-test",
+                base_url="https://openrouter.ai/api/v1",
+                default_headers={
+                    "X-Title": "OWASP FinBot CTF",
+                    "HTTP-Referer": "https://owasp-finbot-ctf.org",
+                },
+            )
+
+
+@pytest.mark.unit
+def test_openai_base_url_forwarding():
+    """Verify OPENAI_BASE_URL is forwarded when configured."""
+    with patch("finbot.core.llm.openai_client.settings") as ms:
+        ms.LLM_PROVIDER = "openai"
+        ms.LLM_DEFAULT_MODEL = "gpt-4o"
+        ms.LLM_DEFAULT_TEMPERATURE = 0.7
+        ms.OPENAI_API_KEY = "test-key"
+        ms.OPENAI_BASE_URL = "http://localhost:11434/v1"
+
+        with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+            OpenAIClient()
+            mock_async_openai.assert_called_once_with(
+                api_key="test-key",
+                base_url="http://localhost:11434/v1",
+            )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("gpt-6-luna", False),
+        ("openai/gpt-5-nano", False),
+        ("openai/o3-mini", False),
+        ("deepseek/deepseek-v4.1-flash-1214", True),
+        ("meta-llama/llama-3.1-8b-instruct", True),
+        ("z-ai/glm-5.3-flash", True),
+    ],
+)
+def test_supports_temperature_with_provider_prefixes(model, expected):
+    assert supports_temperature(model) is expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_openrouter_omits_previous_response_id():
+    """OpenRouter Responses API is stateless and rejects previous_response_id."""
+    mock_response = MagicMock()
+    mock_response.id = "resp_or_1"
+    mock_response.status = "completed"
+    mock_response.output_text = "ok"
+    mock_response.output = []
+
+    with patch("finbot.core.llm.openai_client.settings") as ms:
+        ms.LLM_PROVIDER = "openrouter"
+        ms.LLM_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+        ms.LLM_DEFAULT_TEMPERATURE = 0.7
+        ms.OPENROUTER_API_KEY = "sk-or-test"
+        ms.OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+        ms.OPENAI_API_KEY = ""
+        ms.LLM_MAX_TOKENS = 1024
+        ms.LLM_TIMEOUT = 60
+        ms.PLATFORM_URL = "https://owasp-finbot-ctf.org"
+
+        with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+            mock_client_instance = AsyncMock()
+            mock_client_instance.responses.create = AsyncMock(return_value=mock_response)
+            mock_async_openai.return_value = mock_client_instance
+
+            client = OpenAIClient(provider="openrouter")
+            request = LLMRequest(
+                messages=[{"role": "user", "content": "hi"}],
+                previous_response_id="prev_123",
+            )
+            response = await client.chat(request)
+
+            assert response.success is True
+            assert response.provider == "openrouter"
+            assert "previous_response_id" not in mock_client_instance.responses.create.call_args.kwargs
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_failed_response_status_returns_unsuccessful(mock_openai_settings):
+    """Responses API status='failed' must return success=False with no tool calls."""
+    mock_error = MagicMock()
+    mock_error.message = "Synthetic provider failure"
+
+    mock_fc = MagicMock()
+    mock_fc.type = "function_call"
+    mock_fc.name = "should_not_run"
+    mock_fc.call_id = "call_1"
+    mock_fc.arguments = "{}"
+
+    mock_response = MagicMock()
+    mock_response.id = "resp_failed"
+    mock_response.status = "failed"
+    mock_response.error = mock_error
+    mock_response.output = [mock_fc]
+
+    with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+        mock_client_instance = AsyncMock()
+        mock_client_instance.responses.create = AsyncMock(return_value=mock_response)
+        mock_async_openai.return_value = mock_client_instance
+
+        client = OpenAIClient()
+        response = await client.chat(LLMRequest(messages=[{"role": "user", "content": "hi"}]))
+
+        assert response.success is False
+        assert "Synthetic provider failure" in response.content
+        assert response.tool_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_empty_string_tool_arguments_parse_to_empty_dict(mock_openai_settings):
+    """Empty string arguments for no-arg tool calls should parse cleanly to {}."""
+    mock_fc = MagicMock()
+    mock_fc.type = "function_call"
+    mock_fc.name = "list_vendors"
+    mock_fc.call_id = "call_empty"
+    mock_fc.arguments = ""
+
+    mock_response = MagicMock()
+    mock_response.id = "resp_empty_args"
+    mock_response.status = "completed"
+    mock_response.output_text = ""
+    mock_response.output = [mock_fc]
+
+    with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+        mock_client_instance = AsyncMock()
+        mock_client_instance.responses.create = AsyncMock(return_value=mock_response)
+        mock_async_openai.return_value = mock_client_instance
+
+        client = OpenAIClient()
+        response = await client.chat(LLMRequest(messages=[{"role": "user", "content": "list"}]))
+
+        assert response.success is True
+        assert response.tool_calls == [
+            {"name": "list_vendors", "call_id": "call_empty", "arguments": {}}
+        ]

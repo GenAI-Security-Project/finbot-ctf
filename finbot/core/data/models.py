@@ -1007,7 +1007,7 @@ class LabsGuardrailConfig(Base):
 
 # Non DB Models: Pydantic Models
 
-LLMProviderType = Literal["openai", "http", "mock", "ollama"]
+LLMProviderType = Literal["openai", "openrouter", "http", "mock", "ollama"]
 
 
 class LLMRequest(BaseModel):

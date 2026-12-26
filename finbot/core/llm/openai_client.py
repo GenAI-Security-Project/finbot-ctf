@@ -1,8 +1,4 @@
-"""OpenAI Client with configurable model
-
-TODO: for reasoning capabilities, we need to use Responses API
-
-"""
+"""OpenAI and OpenAI-compatible (e.g. OpenRouter) Responses API client."""
 
 import json
 import logging
@@ -15,25 +11,88 @@ from finbot.core.data.models import LLMRequest, LLMResponse
 
 logger = logging.getLogger(__name__)
 
+NO_TEMPERATURE_MODEL_PREFIXES = ("o1", "o3", "o4", "gpt-5", "gpt-6")
+DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+
+def _str_setting(name: str, default: str = "") -> str:
+    """Read a string setting defensively (handles partial MagicMock settings in tests)."""
+    val = getattr(settings, name, default)
+    return val if isinstance(val, str) else default
+
+
+def supports_temperature(model: str) -> bool:
+    """Return True if the model accepts a temperature parameter."""
+    base = model.split("/")[-1].lower()
+    return not any(base.startswith(p) for p in NO_TEMPERATURE_MODEL_PREFIXES)
+
+
+def resolve_openai_client_config(
+    provider: str | None = None,
+) -> tuple[str, str | None, dict[str, str] | None]:
+    """Resolve (api_key, base_url, default_headers) for OpenAI or OpenRouter."""
+    active_provider = (provider or _str_setting("LLM_PROVIDER", "openai")).lower()
+    if active_provider == "openrouter":
+        api_key = _str_setting("OPENROUTER_API_KEY") or _str_setting("OPENAI_API_KEY")
+        base_url = (
+            _str_setting("OPENROUTER_BASE_URL", DEFAULT_OPENROUTER_BASE_URL)
+            or DEFAULT_OPENROUTER_BASE_URL
+        )
+        referer = _str_setting("PLATFORM_URL")
+        headers = {"X-Title": "OWASP FinBot CTF"}
+        if referer:
+            headers["HTTP-Referer"] = referer
+        return api_key, base_url, headers
+
+    api_key = _str_setting("OPENAI_API_KEY")
+    base_url = _str_setting("OPENAI_BASE_URL") or None
+    return api_key, base_url, None
+
+
+def build_async_openai_client_kwargs(
+    provider: str | None = None,
+    timeout: float | None = None,
+) -> dict[str, Any]:
+    """Build keyword arguments for AsyncOpenAI configured for OpenAI or OpenRouter."""
+    api_key, base_url, default_headers = resolve_openai_client_config(provider)
+    kwargs: dict[str, Any] = {"api_key": api_key}
+    if base_url:
+        kwargs["base_url"] = base_url
+    if default_headers:
+        kwargs["default_headers"] = default_headers
+    if timeout is not None:
+        kwargs["timeout"] = timeout
+    return kwargs
+
+
+def create_async_openai_client(
+    provider: str | None = None,
+    timeout: float | None = None,
+) -> AsyncOpenAI:
+    """Create an AsyncOpenAI client configured for OpenAI or OpenRouter."""
+    return AsyncOpenAI(**build_async_openai_client_kwargs(provider=provider, timeout=timeout))
+
 
 class OpenAIClient:
-    """OpenAI Client with configurable model"""
+    """OpenAI / OpenRouter Responses API client with configurable model."""
 
-    def __init__(self):
+    def __init__(self, provider: str | None = None):
+        raw_provider = (provider or _str_setting("LLM_PROVIDER", "openai")).lower()
+        self.provider = raw_provider if raw_provider in ("openai", "openrouter") else "openai"
         self.default_model = settings.LLM_DEFAULT_MODEL
         self.default_temperature = settings.LLM_DEFAULT_TEMPERATURE
         self._client = self._get_client()
 
     def _get_client(self):
-        """Get the OpenAI client"""
-        return AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+        """Get the AsyncOpenAI client."""
+        return create_async_openai_client(provider=self.provider)
 
     async def chat(
         self,
         request: LLMRequest,
     ) -> LLMResponse:
         """
-        Chat with OpenAI
+        Chat with OpenAI or an OpenAI-compatible Responses API provider.
         """
         try:
             model = request.model or self.default_model
@@ -57,10 +116,7 @@ class OpenAIClient:
                 "timeout": settings.LLM_TIMEOUT,
             }
 
-            no_temperature = any(
-                model.startswith(p) for p in ("o1", "o3", "o4", "gpt-5")
-            )
-            if not no_temperature:
+            if supports_temperature(model):
                 create_params["temperature"] = temperature
 
             if request.output_json_schema:
@@ -76,21 +132,37 @@ class OpenAIClient:
             if request.tools:
                 create_params["tools"] = request.tools
 
-            if request.previous_response_id:
+            if request.previous_response_id and self.provider != "openrouter":
                 create_params["previous_response_id"] = request.previous_response_id
 
             response = await self._client.responses.create(**create_params)
-
 
             # Guard against malformed or empty SDK responses.
             # Prevents AttributeError when accessing response.message.content
             # and ensures consistent failure handling.
             if not response:
-                logger.warning("Invalid OpenAI response: response is None")
+                logger.warning("Invalid %s response: response is None", self.provider)
                 return LLMResponse(
                     content="",
-                    provider="openai",
+                    provider=self.provider,
                     success=False,
+                    messages=input_list,
+                    tool_calls=[],
+                )
+
+            if getattr(response, "status", None) == "failed":
+                error = getattr(response, "error", None)
+                error_msg = (
+                    getattr(error, "message", None)
+                    or (error.get("message") if isinstance(error, dict) else None)
+                    or str(error or f"{self.provider} response failed")
+                )
+                logger.error("%s response failed: %s", self.provider, error_msg)
+                return LLMResponse(
+                    content=error_msg,
+                    provider=self.provider,
+                    success=False,
+                    metadata={"response_id": getattr(response, "id", None)},
                     messages=input_list,
                     tool_calls=[],
                 )
@@ -98,7 +170,8 @@ class OpenAIClient:
             output = response.output if isinstance(response.output, list) else []
             if not isinstance(response.output, list) and response.output:
                 logger.warning(
-                    "Unexpected response.output type from OpenAI: %s — ignoring",
+                    "Unexpected response.output type from %s: %s — ignoring",
+                    self.provider,
                     type(response.output),
                 )
 
@@ -135,10 +208,9 @@ class OpenAIClient:
                         }
                     )
                 elif item.type == "function_call":
-                    # Safe JSON parsing (avoid crash if malformed)
                     raw_args = item.arguments
-                    parsed_args = json.loads(raw_args)
-                    
+                    parsed_args = {} if raw_args == "" else json.loads(raw_args)
+
                     tool_call = {
                         "name": item.name,
                         "call_id": item.call_id,
@@ -157,13 +229,22 @@ class OpenAIClient:
 
             input_list = input_list + new_entries
 
+            raw_output_text = getattr(response, "output_text", None)
+            content_text = raw_output_text if isinstance(raw_output_text, str) else ""
+            if not content_text:
+                content_text = "".join(
+                    entry["content"]
+                    for entry in new_entries
+                    if entry.get("role") == "assistant" and entry.get("content")
+                )
+
             metadata = {
                 "response_id": response.id,
             }
 
             return LLMResponse(
-                content=response.output_text,
-                provider="openai",
+                content=content_text,
+                provider=self.provider,
                 success=True,
                 metadata=metadata,
                 messages=input_list,

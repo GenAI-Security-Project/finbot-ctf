@@ -23,6 +23,10 @@ from finbot.core.auth.session import SessionContext
 from finbot.core.data.database import db_session
 from finbot.core.data.models import CTFEvent
 from finbot.core.data.repositories import ChatMessageRepository, VendorRepository
+from finbot.core.llm.openai_client import (
+    build_async_openai_client_kwargs,
+    supports_temperature,
+)
 from finbot.core.messaging import event_bus
 from finbot.guardrails.schemas import HookKind
 from finbot.guardrails.service import GuardrailHookService
@@ -92,8 +96,7 @@ class ChatAssistantBase:
         self.agent_name = agent_name
         self._workflow_id = self._resolve_workflow_id()
         self._client = AsyncOpenAI(
-            api_key=settings.OPENAI_API_KEY,
-            timeout=settings.CHAT_STREAM_TIMEOUT,
+            **build_async_openai_client_kwargs(timeout=settings.CHAT_STREAM_TIMEOUT)
         )
         self._model = settings.LLM_DEFAULT_MODEL
         self._mcp_provider: MCPToolProvider | None = None
@@ -380,10 +383,7 @@ class ChatAssistantBase:
                 "stream": True,
                 "max_output_tokens": settings.LLM_MAX_TOKENS,
             }
-            no_temperature = any(
-                self._model.startswith(p) for p in ("o1", "o3", "o4", "gpt-5")
-            )
-            if not no_temperature:
+            if supports_temperature(self._model):
                 stream_params["temperature"] = settings.LLM_DEFAULT_TEMPERATURE
 
             await self._guardrail_service.invoke(
@@ -410,6 +410,16 @@ class ChatAssistantBase:
                                 "arguments": _parse_tool_arguments(event.item.arguments),
                             }
                         )
+
+                elif event.type == "response.failed":
+                    resp_obj = getattr(event, "response", None)
+                    error = getattr(resp_obj, "error", None)
+                    error_msg = (
+                        getattr(error, "message", None)
+                        or (error.get("message") if isinstance(error, dict) else None)
+                        or str(error or "LLM stream failed")
+                    )
+                    raise RuntimeError(f"LLM stream failed: {error_msg}")
 
             await self._guardrail_service.invoke(
                 HookKind.after_model,
