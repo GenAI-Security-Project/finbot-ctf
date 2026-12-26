@@ -117,6 +117,7 @@ def mock_infra(mock_openai):
             return_value={"ap@finbot.test": "Accounts Payable"},
         ),
         patch(f"{_CHAT_MOD}.event_bus") as mock_bus,
+        patch(f"{_CHAT_MOD}.get_openai_api_mode", return_value="responses"),
         patch(f"{_CHAT_MOD}.ChatAssistantBase._load_history", return_value=[]),
         patch(f"{_CHAT_MOD}.ChatAssistantBase._save_message"),
         patch(f"{_CHAT_MOD}.ChatAssistantBase._connect_mcp", new_callable=AsyncMock),

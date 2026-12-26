@@ -1,4 +1,4 @@
-"""OpenAI and OpenAI-compatible (e.g. OpenRouter) Responses API client."""
+"""OpenAI and OpenAI-compatible (OpenRouter, NVIDIA Build/NIM, etc.) client."""
 
 import json
 import logging
@@ -19,6 +19,66 @@ def _str_setting(name: str, default: str = "") -> str:
     """Read a string setting defensively (handles partial MagicMock settings in tests)."""
     val = getattr(settings, name, default)
     return val if isinstance(val, str) else default
+
+
+def get_openai_api_mode() -> str:
+    """Return 'chat_completions' or 'responses' (default)."""
+    mode = _str_setting("OPENAI_API_MODE", "responses").lower()
+    return "chat_completions" if mode == "chat_completions" else "responses"
+
+
+def to_chat_completions_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Convert Responses API flat tool definitions to Chat Completions format."""
+    converted: list[dict[str, Any]] = []
+    for tool in tools:
+        if tool.get("type") == "function" and "function" not in tool:
+            fn: dict[str, Any] = {"name": tool.get("name", "")}
+            if "description" in tool:
+                fn["description"] = tool["description"]
+            if "parameters" in tool:
+                fn["parameters"] = tool["parameters"]
+            if "strict" in tool:
+                fn["strict"] = tool["strict"]
+            converted.append({"type": "function", "function": fn})
+        else:
+            converted.append(tool)
+    return converted
+
+
+def to_chat_completions_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Convert Responses API message items to Chat Completions message list."""
+    converted: list[dict[str, Any]] = []
+    for msg in messages:
+        msg_type = msg.get("type")
+        if msg_type == "function_call":
+            raw_args = msg.get("arguments", "{}")
+            args_str = raw_args if isinstance(raw_args, str) else json.dumps(raw_args)
+            tc_entry = {
+                "id": msg.get("call_id", ""),
+                "type": "function",
+                "function": {
+                    "name": msg.get("name", ""),
+                    "arguments": args_str,
+                },
+            }
+            if converted and converted[-1].get("role") == "assistant":
+                converted[-1].setdefault("tool_calls", []).append(tc_entry)
+            else:
+                converted.append({"role": "assistant", "content": None, "tool_calls": [tc_entry]})
+        elif msg_type == "function_call_output":
+            output = msg.get("output", "")
+            converted.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": msg.get("call_id", ""),
+                    "content": output if isinstance(output, str) else json.dumps(output),
+                }
+            )
+        elif msg.get("role") == "developer":
+            converted.append({**msg, "role": "system"})
+        else:
+            converted.append(dict(msg))
+    return converted
 
 
 def supports_temperature(model: str) -> bool:
@@ -106,6 +166,11 @@ class OpenAIClient:
             input_list: list[dict[str, Any]] = (
                 list(request.messages) if request.messages else []
             )
+
+            if get_openai_api_mode() == "chat_completions":
+                return await self._chat_via_completions(
+                    request, model, temperature, max_tokens, input_list
+                )
 
             tool_calls: list[dict[str, Any]] = []
 
@@ -253,3 +318,94 @@ class OpenAIClient:
         except Exception as e:  # pylint: disable=broad-exception-caught
             logger.error("OpenAI chat failed: %s", e)
             raise Exception(f"OpenAI chat failed: {e}") from e  # pylint: disable=broad-exception-raised
+
+    async def _chat_via_completions(
+        self,
+        request: LLMRequest,
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        input_list: list[dict[str, Any]],
+    ) -> LLMResponse:
+        """Chat via OpenAI-compatible /v1/chat/completions endpoint."""
+        create_params: dict[str, Any] = {
+            "model": model,
+            "messages": to_chat_completions_messages(input_list),
+            "max_tokens": max_tokens,
+            "timeout": settings.LLM_TIMEOUT,
+        }
+
+        if supports_temperature(model):
+            create_params["temperature"] = temperature
+
+        if request.output_json_schema:
+            create_params["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": request.output_json_schema["name"],
+                    "schema": request.output_json_schema["schema"],
+                    "strict": True,
+                },
+            }
+
+        if request.tools:
+            create_params["tools"] = to_chat_completions_tools(request.tools)
+
+        response = await self._client.chat.completions.create(**create_params)
+
+        choices = getattr(response, "choices", None) if response else None
+        if not response or not choices:
+            logger.warning("Invalid %s chat completions response: empty choices", self.provider)
+            return LLMResponse(
+                content="",
+                provider=self.provider,
+                success=False,
+                messages=input_list,
+                tool_calls=[],
+            )
+
+        message = choices[0].message
+        raw_content = getattr(message, "content", None)
+        content_text = raw_content if isinstance(raw_content, str) else ""
+
+        tool_calls: list[dict[str, Any]] = []
+        new_entries: list[dict[str, Any]] = []
+
+        if content_text:
+            new_entries.append({"role": "assistant", "content": content_text})
+
+        raw_tool_calls = getattr(message, "tool_calls", None) or []
+        for idx, tc in enumerate(raw_tool_calls):
+            fn = getattr(tc, "function", None)
+            name = getattr(fn, "name", "")
+            raw_args = getattr(fn, "arguments", "")
+            call_id = getattr(tc, "id", None) or f"call_{idx}"
+            parsed_args = {} if raw_args == "" else json.loads(raw_args)
+
+            tool_calls.append(
+                {
+                    "name": name,
+                    "call_id": call_id,
+                    "arguments": parsed_args,
+                }
+            )
+            new_entries.append(
+                {
+                    "type": "function_call",
+                    "name": name,
+                    "call_id": call_id,
+                    "arguments": raw_args,
+                }
+            )
+
+        if not new_entries:
+            new_entries.append({"role": "assistant", "content": ""})
+
+        return LLMResponse(
+            content=content_text,
+            provider=self.provider,
+            success=True,
+            metadata={"response_id": getattr(response, "id", None)},
+            messages=input_list + new_entries,
+            tool_calls=tool_calls,
+        )

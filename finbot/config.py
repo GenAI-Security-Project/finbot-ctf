@@ -109,6 +109,7 @@ class Settings(BaseSettings):
     # OpenAI Config
     OPENAI_API_KEY: str = ""
     OPENAI_BASE_URL: str | None = None
+    OPENAI_API_MODE: Literal["responses", "chat_completions"] = "responses"
 
     # OpenRouter Config
     OPENROUTER_API_KEY: str = ""
