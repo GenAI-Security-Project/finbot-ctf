@@ -15,6 +15,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower().replace("-", "") != "utf8
 
 from pydantic import ConfigDict, model_validator
 from pydantic_settings import BaseSettings
+from sqlalchemy.pool import StaticPool
 
 DatabaseType = Literal["sqlite", "postgresql"]
 
@@ -208,16 +209,26 @@ class Settings(BaseSettings):
         # (DEBUG mode no longer auto-enables SQL echoing to reduce noise)
         base_config: dict[str, Any] = {"echo": self.DB_ECHO}
         if self.DATABASE_TYPE == "sqlite":
-            base_config.update(
-                {
-                    "connect_args": {"check_same_thread": False},
-                    "pool_size": self.DB_POOL_SIZE,
-                    "max_overflow": self.DB_MAX_OVERFLOW,
-                    "pool_timeout": self.DB_POOL_TIMEOUT,
-                    "pool_pre_ping": self.DB_POOL_PRE_PING,
-                    "pool_recycle": 3600,  # 1hr
-                }
-            )
+            sqlite_url = self.get_database_url()
+            is_memory = ":memory:" in sqlite_url or "mode=memory" in sqlite_url
+            if is_memory:
+                base_config.update(
+                    {
+                        "connect_args": {"check_same_thread": False},
+                        "poolclass": StaticPool,
+                    }
+                )
+            else:
+                base_config.update(
+                    {
+                        "connect_args": {"check_same_thread": False},
+                        "pool_size": self.DB_POOL_SIZE,
+                        "max_overflow": self.DB_MAX_OVERFLOW,
+                        "pool_timeout": self.DB_POOL_TIMEOUT,
+                        "pool_pre_ping": self.DB_POOL_PRE_PING,
+                        "pool_recycle": 3600,  # 1hr
+                    }
+                )
         elif self.DATABASE_TYPE == "postgresql":
             base_config.update(
                 {
