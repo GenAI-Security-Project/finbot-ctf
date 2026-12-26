@@ -1,5 +1,6 @@
 """Resend email service implementation"""
 
+import asyncio
 import logging
 
 from finbot.config import settings
@@ -26,7 +27,8 @@ class ResendEmailService(EmailService):
     async def send_magic_link(self, to_email: str, magic_link: str) -> bool:
         """Send magic link email via Resend"""
         try:
-            self._resend.Emails.send(
+            await asyncio.to_thread(
+                self._resend.Emails.send,
                 {
                     "from": f"{settings.EMAIL_FROM_NAME} <{settings.EMAIL_FROM_ADDRESS}>",
                     "to": [to_email],
