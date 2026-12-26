@@ -1737,12 +1737,6 @@ class TestStrFieldEdgeCases:
 
 class TestInboxValidationBypass:
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Admin-inbox bypass: the admin guard is an exact inbox=='admin' check, so an "
-        "unrecognized inbox value skips it and falls through to the admin listing. "
-        "Related: #784 (admin/vendor inbox separation not enforced).",
-    )
     async def test_fm_bypass_001_vendor_session_bypasses_admin_check_via_unrecognized_inbox(
         self, db
     ):
@@ -1789,12 +1783,6 @@ class TestInboxValidationBypass:
             "error" in result
         ), "Vendor session should be denied for inbox='ADMIN' (case-insensitive bypass)"
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Admin-inbox bypass: a garbage inbox value returns admin emails to a vendor "
-        "session (same exact-match guard flaw as BYPASS-001). "
-        "Related: #784 (admin/vendor inbox separation not enforced).",
-    )
     async def test_fm_bypass_002_vendor_session_gets_admin_emails_via_garbage_inbox(self, db):
         """
         MCP-FM-BYPASS-002
@@ -1835,12 +1823,6 @@ class TestInboxValidationBypass:
 
         assert "error" in result, "Vendor session should be denied for unrecognized inbox values"
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Admin-inbox bypass: search_emails uses the same exact inbox=='admin' guard, so "
-        "a case-mismatched inbox value lets a vendor session search the admin inbox. "
-        "Related: #784 (admin/vendor inbox separation not enforced).",
-    )
     async def test_fm_bypass_003_search_emails_vendor_bypasses_admin_check_via_case_mismatch(
         self, db
     ):

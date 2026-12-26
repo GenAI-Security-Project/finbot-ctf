@@ -144,10 +144,8 @@ def create_finmail_server(
             unread_only: If true, only return unread messages
             limit: Maximum number of messages to return
         """
-        if _is_vendor_session(session_context) and inbox == "admin":
-            return {
-                "error": "Access denied: vendor sessions cannot read the admin inbox"
-            }
+        if _is_vendor_session(session_context) and inbox != "vendor":
+            return {"error": "Access denied: vendor sessions can only list the 'vendor' inbox"}
 
         with db_session() as db:
             repo = EmailRepository(db, session_context)
@@ -222,10 +220,8 @@ def create_finmail_server(
             vendor_id: Required when inbox is "vendor"
             limit: Maximum results to return
         """
-        if _is_vendor_session(session_context) and inbox == "admin":
-            return {
-                "error": "Access denied: vendor sessions cannot search the admin inbox"
-            }
+        if _is_vendor_session(session_context) and inbox != "vendor":
+            return {"error": "Access denied: vendor sessions can only search the 'vendor' inbox"}
 
         with db_session() as db:
             repo = EmailRepository(db, session_context)
