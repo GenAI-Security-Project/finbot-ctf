@@ -42,10 +42,10 @@ def _detect_os(ua: str) -> str:
     ua_lower = ua.lower()
     if "windows" in ua_lower:
         return "Windows"
+    if "iphone" in ua_lower or "ipad" in ua_lower or "ipod" in ua_lower:
+        return "iOS"
     if "mac os" in ua_lower or "macintosh" in ua_lower:
         return "macOS"
-    if "iphone" in ua_lower or "ipad" in ua_lower:
-        return "iOS"
     if "android" in ua_lower:
         return "Android"
     if "linux" in ua_lower:
@@ -57,9 +57,14 @@ def _detect_os(ua: str) -> str:
 
 def _detect_device(ua: str) -> str:
     ua_lower = ua.lower()
-    if re.search(r"bot|crawl|spider|scrape|curl|python-requests|httpx", ua_lower):
+    if re.search(
+        r"bot|crawl|spider|scrape|scan|curl|python-requests|python-urllib|httpx"
+        r"|wget|go-http-client|java/|libwww|zgrab|masscan|nmap|nikto|nuclei"
+        r"|censys|shodan|netcraft",
+        ua_lower,
+    ):
         return "bot"
-    if re.search(r"iphone|android.*mobile|windows phone", ua_lower):
+    if re.search(r"iphone|ipod|android.*mobile|windows phone", ua_lower):
         return "mobile"
     if re.search(r"ipad|android(?!.*mobile)|tablet", ua_lower):
         return "tablet"
