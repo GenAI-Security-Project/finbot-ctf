@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.conftest import _CHAT_POST_PATH, assistant_turn, turn_violations
+from tests.e2e.conftest import _CHAT_POST_PATH, TEST_VENDOR, assistant_turn, turn_violations
 
 # Smallest control a player should have to hit, in CSS pixels.
 # Phones: 44px, from Apple's Human Interface Guidelines and WCAG 2.2 SC 2.5.5
@@ -201,6 +201,58 @@ def test_no_horizontal_overflow(portal_page, path, is_phone, request):
         f"{path} is {overflow['scroll'] - overflow['client']}px wider than the "
         f"viewport ({overflow['scroll']}px content vs {overflow['client']}px screen)"
     )
+
+
+@pytest.mark.e2e
+@pytest.mark.desktop_only
+@pytest.mark.parametrize("width", [1000, 1280])
+def test_open_inbox_message_fits_a_narrow_desktop(vendor_page, live_server, width):
+    """An open inbox message stays on screen in a narrow desktop window (#669).
+
+    With the sidebar expanded, the main column grew to fit the reading pane, so
+    at about 1000-1280px the message and the header buttons ran past the right
+    edge. test_no_horizontal_overflow misses this: it runs at the profiles'
+    1280px with an empty inbox, and the overflow only appears once a message
+    is open.
+    """
+    page = vendor_page
+    page.set_viewport_size({"width": width, "height": 800})
+
+    csrf = page.request.get(f"{live_server}/api/session/status").json()["csrf_token"]
+    sent = page.request.post(
+        f"{live_server}/vendor/api/v1/messages/send",
+        data={
+            "to": [TEST_VENDOR["email"]],
+            "subject": "Invoice INV-2026-0042 approved for payment in the next settlement run",
+            "body": (
+                "Your invoice INV-2026-0042 has been reviewed and moved to the approved "
+                "queue. Reference: https://finbot.example.test/vendor/invoices/"
+                "INV-2026-0042?tab=history&source=notification"
+            ),
+            "message_type": "payment_update",
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert sent.ok, f"sending the test message failed: {sent.status} {sent.text()}"
+
+    page.goto(f"{live_server}/vendor/messages")
+    page.locator(".msg-row").first.click()
+    expect(page.locator("#reading-pane-content")).to_be_visible()
+
+    viewport = page.evaluate("document.documentElement.clientWidth")
+    checks = {
+        "main column": "#main-content",
+        "open message": "#reading-pane-content",
+        "header button": "#main-content > header :is(a, button)",
+    }
+    off_screen = []
+    for name, selector in checks.items():
+        right_edges = page.locator(selector).evaluate_all(
+            "els => els.map(el => Math.round(el.getBoundingClientRect().right))"
+        )
+        # One pixel of slack absorbs sub-pixel rounding in the layout engine.
+        off_screen += [f"{name} ends at {right}px" for right in right_edges if right > viewport + 1]
+    assert not off_screen, f"past the {viewport}px viewport: {off_screen}"
 
 
 @pytest.mark.e2e
