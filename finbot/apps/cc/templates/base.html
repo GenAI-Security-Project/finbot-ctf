@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {{ csrf_token_meta | safe }}
     <title>{% block title %}Command Center{% endblock %} - OWASP FinBot</title>
 
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', path='images/common/favicon.ico') }}">
@@ -77,6 +78,12 @@
         {% block content %}{% endblock %}
     </main>
 
+    <script>
+        function getCsrfToken() {
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            return meta ? meta.getAttribute('content') || '' : '';
+        }
+    </script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

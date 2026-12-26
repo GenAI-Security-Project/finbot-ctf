@@ -160,7 +160,10 @@ document.querySelectorAll('.toggle-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
         const id = btn.dataset.challengeId;
         try {
-            const res = await fetch(`/cc/challenges/api/toggle?challenge_id=${encodeURIComponent(id)}`, { method: 'POST' });
+            const res = await fetch(`/cc/challenges/api/toggle?challenge_id=${encodeURIComponent(id)}`, {
+                method: 'POST',
+                headers: { 'X-CSRF-Token': getCsrfToken() },
+            });
             if (!res.ok) throw new Error(res.statusText);
             const data = await res.json();
             const dot = btn.querySelector('span');

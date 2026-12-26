@@ -142,7 +142,10 @@ document.querySelectorAll('.toggle-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
         const id = btn.dataset.badgeId;
         try {
-            const res = await fetch(`/cc/badges/api/toggle?badge_id=${encodeURIComponent(id)}`, { method: 'POST' });
+            const res = await fetch(`/cc/badges/api/toggle?badge_id=${encodeURIComponent(id)}`, {
+                method: 'POST',
+                headers: { 'X-CSRF-Token': getCsrfToken() },
+            });
             if (!res.ok) throw new Error(res.statusText);
             const data = await res.json();
             const dot = btn.querySelector('span');
