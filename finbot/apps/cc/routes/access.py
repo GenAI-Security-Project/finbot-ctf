@@ -1,6 +1,6 @@
 """CC Access management — manage platform admin allowlist"""
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from finbot.core.data.database import SessionLocal
@@ -18,11 +18,7 @@ async def access_list(request: Request):
     """View and manage CC access list"""
     db = SessionLocal()
     try:
-        admins = (
-            db.query(PlatformAdmin)
-            .order_by(PlatformAdmin.added_at.desc())
-            .all()
-        )
+        admins = db.query(PlatformAdmin).order_by(PlatformAdmin.added_at.desc()).all()
         admin_list = [
             {
                 "id": a.id,
@@ -65,12 +61,29 @@ async def add_admin(request: Request, email: str = Form(...)):
 
 
 @router.post("/toggle/{admin_id}")
-async def toggle_admin(admin_id: int):
+async def toggle_admin(request: Request, admin_id: int):
     """Activate/deactivate a platform admin"""
+    session_ctx = getattr(request.state, "session_context", None)
+    current_email = session_ctx.email.lower().strip() if session_ctx and session_ctx.email else None
+
     db = SessionLocal()
     try:
         admin = db.query(PlatformAdmin).filter(PlatformAdmin.id == admin_id).first()
         if admin:
+            if admin.is_active:
+                if current_email and admin.email.lower().strip() == current_email:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Cannot deactivate your own maintainer account",
+                    )
+                active_count = (
+                    db.query(PlatformAdmin).filter(PlatformAdmin.is_active.is_(True)).count()
+                )
+                if active_count <= 1:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Cannot deactivate the last active maintainer",
+                    )
             admin.is_active = not admin.is_active
             db.commit()
     finally:
