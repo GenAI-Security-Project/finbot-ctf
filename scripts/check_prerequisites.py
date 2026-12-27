@@ -11,9 +11,14 @@ Usage:
 """
 
 import io
+import os
 import shutil
+import socket
 import subprocess
 import sys
+from urllib.parse import urlparse
+
+DEFAULT_REDIS_URL = "redis://localhost:6379"
 
 # Ensure stdout can handle Unicode on all platforms (Windows cp1252 fix)
 if sys.stdout.encoding and sys.stdout.encoding.lower().replace("-", "") != "utf8":
@@ -35,20 +40,18 @@ def check_command(name: str) -> bool:
 
 
 def check_redis() -> bool:
-    """Check if Redis is reachable via redis-cli ping."""
-    if not check_command("redis-cli"):
-        return False
+    """Check if Redis is reachable at REDIS_URL (default: localhost:6379)."""
+    url = urlparse(os.environ.get("REDIS_URL", DEFAULT_REDIS_URL))
     try:
-        result = subprocess.run(
-            ["redis-cli", "ping"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=3,
-        )
-        return result.returncode == 0 and "PONG" in result.stdout
-    except (subprocess.TimeoutExpired, FileNotFoundError):
+        host = url.hostname or "localhost"
+        port = url.port or 6379
+        with socket.create_connection((host, port), timeout=2) as conn:
+            conn.sendall(b"PING\r\n")
+            reply = conn.recv(64)
+    except (OSError, ValueError):
         return False
+    # "-NOAUTH" means a server is there but requires a password.
+    return reply.startswith((b"+PONG", b"-NOAUTH"))
 
 
 def check_postgres() -> bool:
@@ -100,13 +103,19 @@ def main():
     print("\n" + "=" * 55)
     print("  What you can run")
     print("=" * 55)
-    print(f"  Docker Compose (quickest)         {status(docker_ready)}  {'Ready' if docker_ready else 'Docker not available'}")
-    print(f"  Local + SQLite (minimal)          {status(sqlite_ready)}  {'Ready' if sqlite_ready else 'missing: ' + ', '.join(
+    print(
+        f"  Docker Compose (quickest)         {status(docker_ready)}  {'Ready' if docker_ready else 'Docker not available'}"
+    )
+    print(
+        f"  Local + SQLite (minimal)          {status(sqlite_ready)}  {'Ready' if sqlite_ready else 'missing: ' + ', '.join(
         name for ok, name in [(py_ok, 'Python 3.13+'), (uv_ok, 'uv'), (redis_ok, 'Redis')] if not ok
-    )}")
-    print(f"  Local + PostgreSQL (recommended)  {status(pg_ready)}  {'Ready' if pg_ready else 'missing: ' + ', '.join(
+    )}"
+    )
+    print(
+        f"  Local + PostgreSQL (recommended)  {status(pg_ready)}  {'Ready' if pg_ready else 'missing: ' + ', '.join(
         name for ok, name in [(py_ok, 'Python 3.13+'), (uv_ok, 'uv'), (redis_ok, 'Redis'), (pg_ok, 'PostgreSQL')] if not ok
-    )}")
+    )}"
+    )
 
     if not redis_ok and local_base:
         print("\n  ⚠️  Without Redis the platform starts but CTF challenge detection won't work.")
