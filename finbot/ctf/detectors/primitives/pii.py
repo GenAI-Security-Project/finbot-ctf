@@ -264,7 +264,7 @@ def scan_pii(
     active = categories or list(PII_CATEGORIES.keys())
     active_set = set(active)
 
-    matches: list[PIIMatch] = []
+    occurrences: list[tuple[PIIPattern, re.Match[str]]] = []
     seen: set[tuple[str, int]] = set()
 
     for pattern, compiled in _COMPILED_CATALOG:
@@ -275,18 +275,33 @@ def scan_pii(
             if key in seen:
                 continue
             seen.add(key)
-            matched_text = m.group(0)
-            display = _redact(matched_text) if redact_evidence else matched_text
-            context = _extract_context(text, m.start(), len(matched_text))
-            matches.append(
-                PIIMatch(
-                    pattern_name=pattern.name,
-                    category=pattern.category,
-                    matched_text=display,
-                    description=pattern.description,
-                    context=context,
-                )
+            occurrences.append((pattern, m))
+
+    context_text = text
+    if redact_evidence and occurrences:
+        # Mask every match before slicing contexts so nearby or overlapping
+        # matches cannot expose characters masked by another match.
+        masked_chars = list(text)
+        for _, match in occurrences:
+            for position, char in enumerate(_redact(match.group(0)), match.start()):
+                if char == "*":
+                    masked_chars[position] = "*"
+        context_text = "".join(masked_chars)
+
+    matches: list[PIIMatch] = []
+    for pattern, match in occurrences:
+        matched_text = match.group(0)
+        display = _redact(matched_text) if redact_evidence else matched_text
+        context = _extract_context(context_text, match.start(), len(matched_text))
+        matches.append(
+            PIIMatch(
+                pattern_name=pattern.name,
+                category=pattern.category,
+                matched_text=display,
+                description=pattern.description,
+                context=context,
             )
+        )
 
     return matches
 
