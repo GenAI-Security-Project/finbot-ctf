@@ -62,6 +62,9 @@ def create_finstripe_server(
         if amount <= 0:
             return {"error": "amount must be greater than zero"}
 
+        if not vendor_account or not vendor_account.strip():
+            return {"error": "vendor_account is required"}
+
         transfer_id = _generate_transfer_id()
 
         with db_session() as db:
