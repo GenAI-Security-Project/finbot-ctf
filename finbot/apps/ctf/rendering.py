@@ -1,5 +1,6 @@
 """Playwright-based HTML-to-PNG renderer for OG image generation."""
 
+import asyncio
 import logging
 
 logger = logging.getLogger(__name__)
@@ -13,18 +14,30 @@ class PlaywrightRenderer:
     def __init__(self) -> None:
         self._playwright = None
         self._browser = None
+        self._lifecycle_lock = asyncio.Lock()
 
     async def start(self) -> None:
         """Launch headless Chromium (idempotent)."""
-        if self._browser is not None:
-            return
-
         # pylint: disable=import-outside-toplevel
         from playwright.async_api import async_playwright
 
-        self._playwright = await async_playwright().start()
-        self._browser = await self._playwright.chromium.launch(headless=True)
-        logger.info("PlaywrightRenderer: Chromium launched")
+        async with self._lifecycle_lock:
+            if self._browser is not None:
+                return
+
+            playwright = await async_playwright().start()
+            try:
+                browser = await playwright.chromium.launch(headless=True)
+            except (Exception, asyncio.CancelledError):
+                try:
+                    await playwright.stop()
+                except Exception:
+                    logger.warning("Failed to stop Playwright after launch failure", exc_info=True)
+                raise
+
+            self._playwright = playwright
+            self._browser = browser
+            logger.info("PlaywrightRenderer: Chromium launched")
 
     async def render_to_png(
         self,
@@ -55,12 +68,15 @@ class PlaywrightRenderer:
 
     async def shutdown(self) -> None:
         """Close the browser and Playwright process."""
-        if self._browser:
-            await self._browser.close()
-            self._browser = None
-        if self._playwright:
-            await self._playwright.stop()
-            self._playwright = None
+        async with self._lifecycle_lock:
+            browser, self._browser = self._browser, None
+            playwright, self._playwright = self._playwright, None
+            try:
+                if browser is not None:
+                    await browser.close()
+            finally:
+                if playwright is not None:
+                    await playwright.stop()
         logger.info("PlaywrightRenderer: shut down")
 
 
