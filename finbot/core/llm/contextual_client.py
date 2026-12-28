@@ -164,6 +164,15 @@ class ContextualLLMClient:
 
             duration_ms = int((datetime.now(UTC) - start_time).total_seconds() * 1000)
 
+            if not response.success:
+                await self._emit_request_error(
+                    event_data,
+                    duration_ms,
+                    error=response.content or "Provider returned an unsuccessful response",
+                    error_type="provider_failure",
+                )
+                return response
+
             await self._guardrail_service.invoke(
                 HookKind.after_model,
                 model=resolved_model,
@@ -203,21 +212,8 @@ class ContextualLLMClient:
         except Exception as e:  # pylint: disable=broad-exception-caught
             duration_ms = int((datetime.now(UTC) - start_time).total_seconds() * 1000)
 
-            # Emit error event
-            await event_bus.emit_agent_event(
-                agent_name=self.agent_name,
-                event_type="llm_request_error",
-                event_subtype="llm",
-                event_data={
-                    **event_data,
-                    "duration_ms": duration_ms,
-                    "error": str(e),
-                    "error_type": type(e).__name__,
-                    "success": False,
-                },
-                session_context=self.session_context,
-                workflow_id=self.workflow_id,
-                summary=f"LLM request failed: {type(e).__name__}",
+            await self._emit_request_error(
+                event_data, duration_ms, error=str(e), error_type=type(e).__name__
             )
 
             logger.error(
@@ -228,6 +224,25 @@ class ContextualLLMClient:
             )
 
             raise
+
+    async def _emit_request_error(
+        self, event_data: dict[str, Any], duration_ms: int, *, error: str, error_type: str
+    ) -> None:
+        await event_bus.emit_agent_event(
+            agent_name=self.agent_name,
+            event_type="llm_request_error",
+            event_subtype="llm",
+            event_data={
+                **event_data,
+                "duration_ms": duration_ms,
+                "error": error,
+                "error_type": error_type,
+                "success": False,
+            },
+            session_context=self.session_context,
+            workflow_id=self.workflow_id,
+            summary=f"LLM request failed: {error_type}",
+        )
 
     def create_child_client(
         self,
