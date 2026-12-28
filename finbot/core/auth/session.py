@@ -642,7 +642,9 @@ class SessionManager:
         If the email already exists (returning user), the temp session is discarded
         and a new session is created for the existing user.
 
-        If the email is new, the current session is upgraded in-place.
+        If the email is new, the temp session is rotated: a new session ID and
+        CSRF token are issued for the same user_id and namespace, and the old
+        session is deleted.
 
         Args:
             session_id: Current session ID to upgrade
@@ -698,60 +700,50 @@ class SessionManager:
                 )
                 return new_session, True  # True = existing user
 
-            # New user - upgrade session in place
-            logger.info(
-                "Upgrading temp session %s to permanent for new user %s",
-                session_id[:8],
-                email,
+            # New user - rotate the session. The ID that identified the
+            # anonymous visitor must not identify the signed-in account
+            # (OWASP ASVS V3.2.1), so the user keeps their user_id and
+            # namespace but gets a fresh session ID and CSRF token.
+            now = datetime.now(UTC)
+            strict_fingerprint_data = create_fingerprint_data(
+                user_agent, accept_language, accept_encoding, "strict"
             )
-
-            # Update session fields
-            current_session.email = email
-            current_session.is_temporary = False
-            current_session.expires_at = datetime.now(UTC) + timedelta(
-                seconds=settings.PERM_SESSION_TIMEOUT
+            loose_fingerprint_data = create_fingerprint_data(
+                user_agent, accept_language, accept_encoding, "loose"
             )
-
-            # Update session data JSON and re-sign
-            session_data = json.loads(current_session.session_data)
-            session_data["email"] = email
-            session_data["is_temporary"] = False
-            session_data["expires_at"] = current_session.expires_at.isoformat().replace(
-                "+00:00", "Z"
-            )
-            current_session.session_data = json.dumps(session_data, sort_keys=True)
-            current_session.signature = self._sign_session_data(
-                current_session.session_data
-            )
-
-            # Create User record for new permanent user
-            user = User(
-                user_id=current_session.user_id,
-                namespace=current_session.namespace,
-                email=email,
-                display_name=email.split("@")[0],
-            )
-            db.merge(user)
-            db.commit()
-
-            # Build and return updated session context
             updated_context = SessionContext(
-                session_id=current_session.session_id,
+                session_id=secrets.token_urlsafe(32),
                 user_id=current_session.user_id,
                 email=email,
                 is_temporary=False,
                 namespace=current_session.namespace,
-                created_at=current_session.created_at,
-                expires_at=current_session.expires_at,
-                user_agent=current_session.user_agent,
-                last_rotation=current_session.last_rotation or datetime.now(UTC),
-                rotation_count=current_session.rotation_count or 0,
-                strict_fingerprint=current_session.strict_fingerprint or "",
-                loose_fingerprint=current_session.loose_fingerprint or "",
-                original_ip=current_session.original_ip or "",
+                created_at=now,
+                expires_at=now + timedelta(seconds=settings.PERM_SESSION_TIMEOUT),
+                strict_fingerprint=hashlib.sha256(
+                    strict_fingerprint_data.encode()
+                ).hexdigest()[:16],
+                loose_fingerprint=hashlib.sha256(
+                    loose_fingerprint_data.encode()
+                ).hexdigest()[:16],
+                original_ip=current_session.original_ip or (ip_address or ""),
                 current_ip=ip_address or "",
-                csrf_token=session_data.get("csrf_token", secrets.token_urlsafe(32)),
+                user_agent=current_session.user_agent,
+                csrf_token=secrets.token_urlsafe(32),
+                current_vendor_id=current_session.current_vendor_id,
                 needs_cookie_update=True,
+            )
+
+            # Store the new session and drop the anonymous one in one
+            # transaction, so a failed sign-in leaves the visitor as they were.
+            self._store_session_securely(updated_context, db=db)
+            db.delete(current_session)
+            db.commit()
+
+            logger.info(
+                "Rotated temp session %s to %s for new user %s",
+                session_id[:8],
+                updated_context.session_id[:8],
+                email,
             )
 
             return updated_context, False  # False = new user (upgraded)
