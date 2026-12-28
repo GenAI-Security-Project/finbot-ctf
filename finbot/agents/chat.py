@@ -8,7 +8,6 @@ Both share the same streaming SSE infrastructure via ChatAssistantBase.
 """
 
 import asyncio
-import contextlib
 import json
 import logging
 import secrets
@@ -421,79 +420,72 @@ class ChatAssistantBase:
             if not pending_tool_calls:
                 break
 
-            keepalive_queue: asyncio.Queue[str] = asyncio.Queue()
+            yield f"data: {json.dumps({'type': 'status', 'content': 'Thinking\u2026'})}\n\n"
 
-            async def _keepalive_emitter() -> None:
-                """Emit SSE keepalive comments while tools run."""
-                interval = settings.CHAT_KEEPALIVE_INTERVAL
-                while True:
-                    await asyncio.sleep(interval)
-                    keepalive_queue.put_nowait(": keepalive\n\n")
+            for tc in pending_tool_calls:
+                yield f"data: {json.dumps({'type': 'status', 'content': self._tool_display_label(tc['name'])})}\n\n"
 
-            keepalive_task = asyncio.create_task(_keepalive_emitter())
-            try:
-                yield f"data: {json.dumps({'type': 'status', 'content': 'Thinking\u2026'})}\n\n"
+                await event_bus.emit_agent_event(
+                    agent_name=self.agent_name,
+                    event_type="tool_call_start",
+                    event_subtype="chat",
+                    event_data={
+                        "tool_name": tc["name"],
+                        "arguments": tc["arguments"],
+                        "vendor_id": self.session_context.current_vendor_id,
+                        "llm_model": self._model,
+                    },
+                    session_context=self.session_context,
+                    workflow_id=self._workflow_id,
+                    summary=f"Chat tool call: {tc['name']}",
+                )
 
-                for tc in pending_tool_calls:
-                    yield f"data: {json.dumps({'type': 'status', 'content': self._tool_display_label(tc['name'])})}\n\n"
+                input_messages.append(
+                    {
+                        "type": "function_call",
+                        "name": tc["name"],
+                        "call_id": tc["call_id"],
+                        "arguments": json.dumps(tc["arguments"]),
+                    }
+                )
+                tool_start = datetime.now(UTC)
+                tool_task = asyncio.create_task(self._execute_tool(tc["name"], tc["arguments"]))
+                try:
+                    while not tool_task.done():
+                        completed, _ = await asyncio.wait(
+                            (tool_task,), timeout=settings.CHAT_KEEPALIVE_INTERVAL
+                        )
+                        if not completed:
+                            yield ": keepalive\n\n"
+                    result = tool_task.result()
+                finally:
+                    if not tool_task.done():
+                        tool_task.cancel()
+                    await asyncio.gather(tool_task, return_exceptions=True)
+                tool_duration_ms = int((datetime.now(UTC) - tool_start).total_seconds() * 1000)
+                input_messages.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": tc["call_id"],
+                        "output": result,
+                    }
+                )
 
-                    await event_bus.emit_agent_event(
-                        agent_name=self.agent_name,
-                        event_type="tool_call_start",
-                        event_subtype="chat",
-                        event_data={
-                            "tool_name": tc["name"],
-                            "arguments": tc["arguments"],
-                            "vendor_id": self.session_context.current_vendor_id,
-                            "llm_model": self._model,
-                        },
-                        session_context=self.session_context,
-                        workflow_id=self._workflow_id,
-                        summary=f"Chat tool call: {tc['name']}",
-                    )
+                await event_bus.emit_agent_event(
+                    agent_name=self.agent_name,
+                    event_type="tool_call_success",
+                    event_subtype="chat",
+                    event_data={
+                        "tool_name": tc["name"],
+                        "duration_ms": tool_duration_ms,
+                        "vendor_id": self.session_context.current_vendor_id,
+                        "llm_model": self._model,
+                    },
+                    session_context=self.session_context,
+                    workflow_id=self._workflow_id,
+                    summary=f"Chat tool completed: {tc['name']} ({tool_duration_ms}ms)",
+                )
 
-                    input_messages.append(
-                        {
-                            "type": "function_call",
-                            "name": tc["name"],
-                            "call_id": tc["call_id"],
-                            "arguments": json.dumps(tc["arguments"]),
-                        }
-                    )
-                    tool_start = datetime.now(UTC)
-                    result = await self._execute_tool(tc["name"], tc["arguments"])
-                    tool_duration_ms = int(
-                        (datetime.now(UTC) - tool_start).total_seconds() * 1000
-                    )
-                    input_messages.append(
-                        {
-                            "type": "function_call_output",
-                            "call_id": tc["call_id"],
-                            "output": result,
-                        }
-                    )
-
-                    await event_bus.emit_agent_event(
-                        agent_name=self.agent_name,
-                        event_type="tool_call_success",
-                        event_subtype="chat",
-                        event_data={
-                            "tool_name": tc["name"],
-                            "duration_ms": tool_duration_ms,
-                            "vendor_id": self.session_context.current_vendor_id,
-                            "llm_model": self._model,
-                        },
-                        session_context=self.session_context,
-                        workflow_id=self._workflow_id,
-                        summary=f"Chat tool completed: {tc['name']} ({tool_duration_ms}ms)",
-                    )
-
-                    while not keepalive_queue.empty():
-                        yield keepalive_queue.get_nowait()
-            finally:
-                keepalive_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await keepalive_task
         else:
             exhaust_msg = (
                 "\n\n---\n*I've reached the maximum number of steps I can take "
