@@ -502,6 +502,31 @@ def test_vc_014_changed_lines_no_test_runs_are_reported(repo, tmp_path):
     assert (gap["file"], gap["run"], gap["not_run"]) == ("finbot/calc.py", "0/1", "6")
 
 
+def test_vc_014_changed_lines_exclude_deletion_only_hunks(repo, monkeypatch):
+    monkeypatch.setattr(vc, "project_root", repo)
+    path = repo / "finbot/calc.py"
+    path.write_text(CALC.replace("\n\n\ndef sub", "\ndef sub"), encoding="utf-8")
+
+    assert vc.changed_lines(path, "main", set()) == set()
+
+
+def test_vc_014_changed_lines_include_new_content_but_not_deleted_lines(repo, monkeypatch):
+    monkeypatch.setattr(vc, "project_root", repo)
+    path = repo / "finbot/calc.py"
+    path.write_text("def add(a, b):\n    result = a + b\n    return result\n", encoding="utf-8")
+
+    assert vc.changed_lines(path, "main", set()) == {2, 3}
+
+
+@pytest.mark.parametrize("source,expected", [("", set()), ("X = 1\nY = 2", {1, 2})])
+def test_vc_014_changed_lines_count_untracked_files(repo, monkeypatch, source, expected):
+    monkeypatch.setattr(vc, "project_root", repo)
+    path = repo / "finbot/fresh.py"
+    path.write_text(source, encoding="utf-8")
+
+    assert vc.changed_lines(path, "main", {"finbot/fresh.py"}) == expected
+
+
 def test_vc_015_deleting_a_module_runs_the_tests_that_import_it(repo):
     (repo / "finbot/calc.py").unlink()
 
