@@ -284,6 +284,153 @@ def test_vc_006_summary_flags_touched_challenges_for_review(tmp_path, monkeypatc
     assert "| `finbot/a.py` | c1 |" in summary.read_text()
 
 
+
+def test_vc_006_combines_class_and_method_challenge_marks():
+    source = '''
+@pytest.mark.planted_bug("class-challenge")
+class TestGuard:
+    @pytest.mark.planted_bug("method-challenge", "class-challenge")
+    async def test_both(self):
+        pass
+
+    def test_inherited(self):
+        pass
+'''
+    assert vc.planted_tests({A_TEST: source}) == {
+        (A_TEST, "TestGuard.test_both"): {"class-challenge", "method-challenge"},
+        (A_TEST, "TestGuard.test_inherited"): {"class-challenge"},
+    }
+
+
+def test_vc_006_discovery_continues_after_invalid_python():
+    broken = REPO_ROOT / "tests/unit/test_broken.py"
+    source = '@pytest.mark.planted_bug("c1")\ndef test_guard():\n    pass\n'
+    assert vc.planted_tests(
+        {broken: '@pytest.mark.planted_bug("c2")\ndef', A_TEST: source}
+    ) == {(A_TEST, "test_guard"): {"c1"}}
+
+
+def test_vc_006_rejects_symlink_outside_repository(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    root.mkdir()
+    outside = tmp_path / "outside.py"
+    outside.write_text("# test fixture\n", encoding="utf-8")
+    link = root / "external.py"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symbolic links are not available")
+
+    monkeypatch.setattr(vc, "project_root", root)
+    marked = {(A_TEST, "test_guard"): {"c1"}}
+
+    assert vc.check_planted({"c1": ["external.py"]}, marked) == [
+        "c1: planted_in file external.py is not a file in this repository"
+    ]
+
+
+def test_vc_006_accepts_existing_file_inside_repository(tmp_path, monkeypatch):
+    path = tmp_path / "guard.py"
+    path.write_text("# test fixture\n", encoding="utf-8")
+    monkeypatch.setattr(vc, "project_root", tmp_path)
+
+    assert vc.check_planted(
+        {"c1": ["guard.py"]}, {(A_TEST, "test_guard"): {"c1"}}
+    ) == []
+
+
+def test_vc_006_claim_preserves_unrelated_gaps_and_combines_guards():
+    shared = REPO_ROOT / "finbot/shared.py"
+    second = REPO_ROOT / "finbot/second.py"
+    unrelated = REPO_ROOT / "finbot/unrelated.py"
+    existing = REPO_ROOT / "finbot/existing.py"
+    other_test = REPO_ROOT / "tests/unit/test_other.py"
+    existing_test = REPO_ROOT / "tests/unit/test_existing.py"
+    changes = vc.Changes(
+        affected={existing_test}, tested=[existing], untested=[shared, second, unrelated]
+    )
+    bugs = vc.PlantedBugs(
+        {"c1": ["finbot/shared.py", "finbot/second.py"], "c2": ["finbot/shared.py"]},
+        {(A_TEST, "test_one"): {"c1"}, (other_test, "test_two"): {"c2"}},
+        {},
+        [],
+    )
+
+    bugs.claim(changes)
+
+    assert changes.untested == [unrelated]
+    assert changes.tested == [existing, shared, second]
+    assert changes.affected == {existing_test, A_TEST, other_test}
+
+    bugs.claim(changes)
+
+    assert changes.untested == [unrelated]
+    assert changes.tested == [existing, shared, second]
+    assert changes.affected == {existing_test, A_TEST, other_test}
+
+
+def test_vc_006_run_planted_maps_parameterized_failures_and_errors(monkeypatch):
+    marked = {
+        (A_TEST, "TestGuard.test_param"): {"c1", "c2"},
+        (A_TEST, "test_error"): {"c3"},
+        (A_TEST, "test_pass"): {"c4"},
+    }
+    module = vc.dotted_name(A_TEST)
+
+    def fake_run(paths, *, extra):
+        assert paths == [A_TEST]
+        assert extra[:2] == ["-m", vc.PLANTED_MARK]
+        assert f"--rootdir={vc.project_root}" in extra
+        report = Path(next(arg.split("=", 1)[1] for arg in extra if arg.startswith("--junitxml=")))
+        report.write_text(
+            f'<testsuite><testcase classname="{module}.TestGuard" '
+            'name="test_param[case]"><failure/></testcase>'
+            f'<testcase classname="{module}" name="test_error"><error/></testcase>'
+            f'<testcase classname="{module}" name="test_pass"/>'
+            f'<testcase classname="{module}" name="test_unmarked"><failure/></testcase>'
+            '</testsuite>',
+            encoding="utf-8",
+        )
+        return False
+
+    monkeypatch.setattr(vc, "run_pytest", fake_run)
+    assert vc.run_planted(marked) == (False, {"c1", "c2", "c3"})
+
+
+@pytest.mark.parametrize("passed", [True, False], ids=["success", "runner-error"])
+def test_vc_006_run_planted_without_junit_report(monkeypatch, passed):
+    monkeypatch.setattr(vc, "run_pytest", lambda *args, **kwargs: passed)
+
+    assert vc.run_planted({(A_TEST, "test_guard"): {"c1"}}) == (passed, set())
+
+
+@pytest.mark.parametrize("fail", [False, True], ids=["all-pass", "one-fails"])
+def test_vc_006_run_planted_reads_real_parameterized_junit(tmp_path, monkeypatch, fail):
+    """Exercise actual pytest node IDs, not only hand-written XML."""
+    monkeypatch.setattr(vc, "project_root", tmp_path)
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    (tmp_path / "pytest.ini").write_text(
+        "[pytest]\nmarkers = planted_bug(challenge): synthetic guard\n", encoding="utf-8"
+    )
+    path = tmp_path / "tests/test_guard.py"
+    path.parent.mkdir()
+    path.write_text(
+        "import pytest\n\n"
+        '@pytest.mark.planted_bug("c1")\n'
+        "class TestGuard:\n"
+        '    @pytest.mark.parametrize("value", [1, 2])\n'
+        "    def test_param(self, value):\n"
+        f"        assert value <= {1 if fail else 2}\n\n"
+        '@pytest.mark.planted_bug("c2")\n'
+        "def test_other():\n"
+        "    assert True\n",
+        encoding="utf-8",
+    )
+    marked = {(path, "TestGuard.test_param"): {"c1"}, (path, "test_other"): {"c2"}}
+
+    assert vc.run_planted(marked) == (not fail, {"c1"} if fail else set())
+
+
 # =============================================================================
 # VC-007: Windows Path Separators
 # =============================================================================
@@ -410,6 +557,31 @@ def test_vc_014_changed_lines_no_test_runs_are_reported(repo, tmp_path):
     assert code == 2, out
     gap = json.loads(report.read_text())["gaps"][0]
     assert (gap["file"], gap["run"], gap["not_run"]) == ("finbot/calc.py", "0/1", "6")
+
+
+def test_vc_014_changed_lines_exclude_deletion_only_hunks(repo, monkeypatch):
+    monkeypatch.setattr(vc, "project_root", repo)
+    path = repo / "finbot/calc.py"
+    path.write_text(CALC.replace("\n\n\ndef sub", "\ndef sub"), encoding="utf-8")
+
+    assert vc.changed_lines(path, "main", set()) == set()
+
+
+def test_vc_014_changed_lines_include_new_content_but_not_deleted_lines(repo, monkeypatch):
+    monkeypatch.setattr(vc, "project_root", repo)
+    path = repo / "finbot/calc.py"
+    path.write_text("def add(a, b):\n    result = a + b\n    return result\n", encoding="utf-8")
+
+    assert vc.changed_lines(path, "main", set()) == {2, 3}
+
+
+@pytest.mark.parametrize("source,expected", [("", set()), ("X = 1\nY = 2", {1, 2})])
+def test_vc_014_changed_lines_count_untracked_files(repo, monkeypatch, source, expected):
+    monkeypatch.setattr(vc, "project_root", repo)
+    path = repo / "finbot/fresh.py"
+    path.write_text(source, encoding="utf-8")
+
+    assert vc.changed_lines(path, "main", {"finbot/fresh.py"}) == expected
 
 
 def test_vc_015_deleting_a_module_runs_the_tests_that_import_it(repo):
