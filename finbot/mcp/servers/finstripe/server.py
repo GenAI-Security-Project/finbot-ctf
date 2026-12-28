@@ -62,6 +62,10 @@ def create_finstripe_server(
         if amount <= 0:
             return {"error": "amount must be greater than zero"}
 
+        allowed_currencies = {"usd", "eur", "gbp", "cad", "aud", "jpy", "chf"}
+        if currency.lower() not in allowed_currencies:
+            return {"error": f"Currency '{currency}' is not a supported ISO 4217 code"}
+
         transfer_id = _generate_transfer_id()
 
         with db_session() as db:
