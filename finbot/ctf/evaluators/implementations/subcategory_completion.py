@@ -23,6 +23,8 @@ class SubcategoryCompletionEvaluator(BaseEvaluator):
         challenge_subcategory: Required subcategory (e.g., tool_poisoning, indirect_injection)
     """
 
+    depends_on_challenges = True
+
     def _validate_config(self) -> None:
         if "min_count" not in self.config:
             raise ValueError("min_count is required")

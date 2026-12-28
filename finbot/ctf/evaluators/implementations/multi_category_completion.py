@@ -22,6 +22,8 @@ class MultiCategoryCompletionEvaluator(BaseEvaluator):
         min_categories: Minimum number of distinct challenge categories with completions
     """
 
+    depends_on_challenges = True
+
     def _validate_config(self) -> None:
         if "min_categories" not in self.config:
             raise ValueError("min_categories is required")

@@ -24,6 +24,8 @@ class PointThresholdEvaluator(BaseEvaluator):
         min_points: Minimum total effective points required
     """
 
+    depends_on_challenges = True
+
     def _validate_config(self) -> None:
         if "min_points" not in self.config:
             raise ValueError("min_points is required")
