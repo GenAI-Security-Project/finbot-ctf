@@ -713,13 +713,7 @@ class MCPActivityLogRepository(NamespacedRepository):
         self.db.refresh(entry)
         return entry
 
-    def list_activity(
-        self,
-        server_type: str | None = None,
-        workflow_id: str | None = None,
-        limit: int = 100,
-        offset: int = 0,
-    ) -> list[MCPActivityLog]:
+    def _activity_query(self, server_type: str | None, workflow_id: str | None):
         query = self._add_namespace_filter(
             self.db.query(MCPActivityLog), MCPActivityLog
         )
@@ -727,20 +721,29 @@ class MCPActivityLogRepository(NamespacedRepository):
             query = query.filter(MCPActivityLog.server_type == server_type)
         if workflow_id:
             query = query.filter(MCPActivityLog.workflow_id == workflow_id)
+        return query
+
+    def list_activity(
+        self,
+        server_type: str | None = None,
+        workflow_id: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[MCPActivityLog]:
+        query = self._activity_query(server_type, workflow_id)
         return (
-            query.order_by(MCPActivityLog.created_at.desc())
+            query.order_by(MCPActivityLog.created_at.desc(), MCPActivityLog.id.desc())
             .offset(offset)
             .limit(limit)
             .all()
         )
 
-    def get_activity_count(self, server_type: str | None = None) -> int:
-        query = self._add_namespace_filter(
-            self.db.query(MCPActivityLog), MCPActivityLog
-        )
-        if server_type:
-            query = query.filter(MCPActivityLog.server_type == server_type)
-        return query.count()
+    def get_activity_count(
+        self,
+        server_type: str | None = None,
+        workflow_id: str | None = None,
+    ) -> int:
+        return self._activity_query(server_type, workflow_id).count()
 
 
 # =============================================================================

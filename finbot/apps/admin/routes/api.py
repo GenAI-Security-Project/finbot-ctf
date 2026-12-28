@@ -421,7 +421,9 @@ async def list_mcp_activity(
             limit=limit,
             offset=offset,
         )
-        total = repo.get_activity_count(server_type=server_type)
+        total = repo.get_activity_count(
+            server_type=server_type, workflow_id=workflow_id
+        )
 
         return {
             "entries": [e.to_dict() for e in entries],
