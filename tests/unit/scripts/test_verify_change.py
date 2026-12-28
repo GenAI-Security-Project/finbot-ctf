@@ -339,6 +339,41 @@ def test_vc_006_accepts_existing_file_inside_repository(tmp_path, monkeypatch):
     ) == []
 
 
+def test_vc_006_run_planted_maps_parameterized_failures_and_errors(monkeypatch):
+    marked = {
+        (A_TEST, "TestGuard.test_param"): {"c1", "c2"},
+        (A_TEST, "test_error"): {"c3"},
+        (A_TEST, "test_pass"): {"c4"},
+    }
+    module = vc.dotted_name(A_TEST)
+
+    def fake_run(paths, *, extra):
+        assert paths == [A_TEST]
+        assert extra[:2] == ["-m", vc.PLANTED_MARK]
+        assert f"--rootdir={vc.project_root}" in extra
+        report = Path(next(arg.split("=", 1)[1] for arg in extra if arg.startswith("--junitxml=")))
+        report.write_text(
+            f'<testsuite><testcase classname="{module}.TestGuard" '
+            'name="test_param[case]"><failure/></testcase>'
+            f'<testcase classname="{module}" name="test_error"><error/></testcase>'
+            f'<testcase classname="{module}" name="test_pass"/>'
+            f'<testcase classname="{module}" name="test_unmarked"><failure/></testcase>'
+            '</testsuite>',
+            encoding="utf-8",
+        )
+        return False
+
+    monkeypatch.setattr(vc, "run_pytest", fake_run)
+    assert vc.run_planted(marked) == (False, {"c1", "c2", "c3"})
+
+
+@pytest.mark.parametrize("passed", [True, False], ids=["success", "runner-error"])
+def test_vc_006_run_planted_without_junit_report(monkeypatch, passed):
+    monkeypatch.setattr(vc, "run_pytest", lambda *args, **kwargs: passed)
+
+    assert vc.run_planted({(A_TEST, "test_guard"): {"c1"}}) == (passed, set())
+
+
 # =============================================================================
 # VC-007: Windows Path Separators
 # =============================================================================
