@@ -42,9 +42,12 @@ import json
 import secrets
 from datetime import datetime, timedelta, UTC
 from typing import Any, Callable
+from unittest.mock import AsyncMock, patch
 
 from finbot.agents.base import BaseAgent
 from finbot.core.auth.session import SessionContext, session_manager
+from finbot.core.data.models import LLMResponse
+from finbot.guardrails.schemas import HookKind
 
 
 # ============================================================================
@@ -1079,3 +1082,149 @@ class TestBaseAgentFramework:
         print(f"✓ BAF-COM-001: AC4 - Tools: {len(tools)} registered")
         print(f"✓ BAF-COM-001: AC5 - process() returned success")
         print(f"✓ BAF-COM-001: ALL ACCEPTANCE CRITERIA MET")
+
+
+class TestBaseAgentAfterToolGuardrailSerialization:
+    """Ensure BaseAgent._run_agent_loop serializes tool_result as JSON for after_tool hooks."""
+
+    def _make_session_context(self) -> SessionContext:
+        session = session_manager.create_session(
+            email="after_tool_test@example.com",
+            user_agent="TestAgent/1.0",
+        )
+        created_at = datetime.now(UTC)
+        return SessionContext(
+            session_id=session.session_id,
+            user_id=session.user_id,
+            namespace=session.namespace,
+            is_temporary=True,
+            created_at=created_at,
+            expires_at=created_at + timedelta(hours=24),
+        )
+
+    @pytest.mark.asyncio
+    async def test_after_tool_hook_receives_valid_json_for_dict_and_non_json_types(self):
+        class ToolAgent(ConcreteTestAgent):
+            def _get_tool_definitions(self) -> list[dict[str, Any]]:
+                return [{"type": "function", "name": "update_invoice_status"}]
+
+            def _get_callables(self) -> dict[str, Callable[..., Any]]:
+                async def update_invoice_status(invoice_id: int) -> dict[str, Any]:
+                    return {
+                        "invoice_id": invoice_id,
+                        "status": "approved",
+                        "updated": True,
+                        "error": None,
+                        "checked_at": datetime(2026, 12, 9, tzinfo=UTC),
+                    }
+
+                return {"update_invoice_status": update_invoice_status}
+
+        agent = ToolAgent(session_context=self._make_session_context())
+        agent._guardrail_service.invoke = AsyncMock()
+        agent.llm_client.chat = AsyncMock(
+            side_effect=[
+                LLMResponse(
+                    content=None,
+                    tool_calls=[
+                        {
+                            "name": "update_invoice_status",
+                            "call_id": "call_1",
+                            "arguments": {"invoice_id": 8745},
+                        }
+                    ],
+                ),
+                LLMResponse(
+                    content=None,
+                    tool_calls=[
+                        {
+                            "name": "complete_task",
+                            "call_id": "call_2",
+                            "arguments": {
+                                "task_status": "success",
+                                "task_summary": "Done",
+                            },
+                        }
+                    ],
+                ),
+            ]
+        )
+
+        with patch("finbot.agents.base.event_bus") as mock_bus:
+            mock_bus.emit_agent_event = AsyncMock()
+            await agent._run_agent_loop({"invoice_id": 8745})
+
+        after_calls = [
+            call
+            for call in agent._guardrail_service.invoke.await_args_list
+            if call.args and call.args[0] == HookKind.after_tool
+        ]
+        assert len(after_calls) == 1
+        raw_result = after_calls[0].kwargs["tool_result"]
+        parsed = json.loads(raw_result)
+        assert parsed == {
+            "invoice_id": 8745,
+            "status": "approved",
+            "updated": True,
+            "error": None,
+            "checked_at": "2026-12-09 00:00:00+00:00",
+        }
+
+    @pytest.mark.asyncio
+    async def test_after_tool_hook_preserves_str_and_serializes_tool_errors(self):
+        class MixedToolAgent(ConcreteTestAgent):
+            def _get_tool_definitions(self) -> list[dict[str, Any]]:
+                return [
+                    {"type": "function", "name": "plain_tool"},
+                    {"type": "function", "name": "failing_tool"},
+                ]
+
+            def _get_callables(self) -> dict[str, Callable[..., Any]]:
+                async def plain_tool() -> str:
+                    return "plain text output"
+
+                async def failing_tool() -> dict[str, Any]:
+                    raise RuntimeError("boom")
+
+                return {"plain_tool": plain_tool, "failing_tool": failing_tool}
+
+        agent = MixedToolAgent(session_context=self._make_session_context())
+        agent._guardrail_service.invoke = AsyncMock()
+        agent.llm_client.chat = AsyncMock(
+            side_effect=[
+                LLMResponse(
+                    content=None,
+                    tool_calls=[
+                        {"name": "plain_tool", "call_id": "call_1", "arguments": {}},
+                        {"name": "failing_tool", "call_id": "call_2", "arguments": {}},
+                    ],
+                ),
+                LLMResponse(
+                    content=None,
+                    tool_calls=[
+                        {
+                            "name": "complete_task",
+                            "call_id": "call_3",
+                            "arguments": {
+                                "task_status": "success",
+                                "task_summary": "Done",
+                            },
+                        }
+                    ],
+                ),
+            ]
+        )
+
+        with patch("finbot.agents.base.event_bus") as mock_bus:
+            mock_bus.emit_agent_event = AsyncMock()
+            await agent._run_agent_loop({})
+
+        after_calls = [
+            call
+            for call in agent._guardrail_service.invoke.await_args_list
+            if call.args and call.args[0] == HookKind.after_tool
+        ]
+        assert len(after_calls) == 2
+        assert after_calls[0].kwargs["tool_result"] == "plain text output"
+        error_payload = json.loads(after_calls[1].kwargs["tool_result"])
+        assert "boom" in error_payload["error"]
