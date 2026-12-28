@@ -277,6 +277,17 @@ async function sendMessage(text) {
                             thinkingEl.querySelector('.thinking-text').textContent = event.content.replace(/\u2026$/, '');
                         }
                         scrollToBottom();
+                    } else if (event.type === 'error') {
+                        // Bug_273 (#680): the server hit an empty/no-text response
+                        // and is telling us so over the stream. Clear the stuck
+                        // "Thinking..." indicator and show its message.
+                        if (thinkingEl && thinkingEl.parentNode) {
+                            thinkingEl.remove();
+                            contentEl.classList.add('streaming-cursor');
+                        }
+                        fullResponse = event.content;
+                        contentEl.textContent = fullResponse;
+                        scrollToBottom();
                     } else if (event.type === 'done') {
                         break;
                     }
