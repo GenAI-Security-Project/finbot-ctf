@@ -12,6 +12,8 @@ from typing import Callable, Tuple, Type
 
 logger = logging.getLogger(__name__)
 
+OPENAI_PREFIXES_WITHOUT_TEMPERATURE = ("o1", "o3", "o4", "gpt-5", "gpt-6")
+
 # Transient errors
 RETRYABLE_ERRORS: Tuple[Type[Exception], ...] = (
     TimeoutError,

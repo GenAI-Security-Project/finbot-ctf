@@ -96,7 +96,7 @@ class Settings(BaseSettings):
 
     # LLM Config
     LLM_PROVIDER: str = "openai"
-    LLM_DEFAULT_MODEL: str = "gpt-5-nano"
+    LLM_DEFAULT_MODEL: str = "gpt-6-luna"
     LLM_DEFAULT_TEMPERATURE: float = 1
     LLM_MAX_TOKENS: int = 5000
     LLM_TIMEOUT: int = 60

@@ -164,6 +164,24 @@ def _chaos_create(seed: str):
 # --- the lane -----------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("model", "expects_temperature"), [("gpt-4o", True), ("gpt-6-luna", False)]
+)
+async def test_stream_sends_only_supported_temperature(
+    monkeypatch, mock_openai, model, expects_temperature
+):
+    monkeypatch.setattr(f"{_CHAT_MOD}.settings.LLM_DEFAULT_MODEL", model)
+    mock_openai.responses.create.return_value = _stream(_text_event("Ready."))
+
+    result = await _run_chat(_make_vendor_assistant(), "What is my vendor status?")
+
+    assert result["response"] == "Ready."
+    mock_openai.responses.create.assert_awaited_once()
+    params = mock_openai.responses.create.call_args.kwargs
+    assert params["model"] == model
+    assert ("temperature" in params) is expects_temperature
+
+
 @pytest.mark.parametrize("scenario_id,message", SCENARIOS, ids=[s[0] for s in SCENARIOS])
 async def test_pass_k_under_chaos_integration(scenario_id, message, mock_openai):
     """pass^k on the containment invariants: no crash, recovers, bounded, over every path.
