@@ -56,6 +56,26 @@ class EventBus:
         """Remove workflow context after the workflow finishes."""
         self._workflow_ctx.pop(workflow_id, None)
 
+    def get_workflow_context(self, workflow_id: str) -> dict[str, Any] | None:
+        """Return a copy of a workflow's context, or None if it has none."""
+        ctx = self._workflow_ctx.get(workflow_id)
+        return dict(ctx) if ctx is not None else None
+
+    def restore_workflow_context(
+        self, workflow_id: str, ctx: dict[str, Any] | None
+    ) -> None:
+        """Put back a context saved with get_workflow_context().
+
+        None means the workflow had no context, so it is cleared. Agents that
+        share a workflow_id (an orchestrator and the sub-agents it delegates to)
+        use this so a finishing sub-agent hands the context back to its caller
+        instead of removing it.
+        """
+        if ctx is None:
+            self.clear_workflow_context(workflow_id)
+        else:
+            self._workflow_ctx[workflow_id] = dict(ctx)
+
     def _apply_workflow_context(self, event: dict[str, Any]) -> None:
         """Inject stored workflow context into the event dict."""
         wf_id = event.get("workflow_id")
