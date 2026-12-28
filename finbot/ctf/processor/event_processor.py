@@ -261,11 +261,11 @@ class CTFEventProcessor:
     def _decode_event(self, data: dict) -> dict[str, Any] | None:
         """Decode event from Redis stream format.
 
-        Events are encoded by EventBus._encode_event_data() which:
-        - JSON-encodes bool, int, float, list, dict, and None values
-        - Converts other types (strings) to str directly
+        Events are encoded by EventBus._encode_event_data(), which JSON-encodes
+        every value, strings included, so json.loads() restores the original type.
 
-        This decoder reverses that process by attempting JSON parse on every value.
+        A value that is not valid JSON is kept as a raw string. That covers
+        events written before strings were JSON-encoded.
         """
         try:
             decoded = {}
