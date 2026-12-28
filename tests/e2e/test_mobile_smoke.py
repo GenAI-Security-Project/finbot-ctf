@@ -70,10 +70,6 @@ ALL_PATHS = CORE_PATHS + ADMIN_PATHS + DARKLAB_PATHS + LABS_PATHS + VENDOR_PATHS
 # are pinned via is_phone instead of this set.
 _TOUCH_TARGET_DESKTOP_FINDINGS = {"/portals", "/vendor/profile"}
 
-# The horizontal overflow (MOBILE-QA-008) comes from the shared sidebar shell, so
-# it hits every phone page EXCEPT the portal picker, which has no sidebar.
-_OVERFLOW_PHONE_EXEMPT = {"/portals"}
-
 
 @pytest.fixture
 def min_target_px(is_phone) -> int:
@@ -142,9 +138,15 @@ def test_sidebar_navigation_is_reachable(logged_in_page, live_server):
     # Below 768px the sidebar sits off-canvas behind a hamburger button that
     # utils.js appends to the body. Opening it is the journey under test: if
     # the toggle is unreachable, none of the navigation exists for a phone.
-    toggle = page.locator(".sidebar-toggle")
-    assert toggle.is_visible(), "hamburger toggle is not visible at phone width"
+    toggle = page.get_by_role("button", name="Open navigation menu", exact=True)
+    expect(toggle).to_be_visible()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    target = toggle.bounding_box()
+    assert target is not None
+    assert target["width"] >= MIN_TOUCH_TARGET_PX
+    assert target["height"] >= MIN_TOUCH_TARGET_PX
     toggle.click()
+    expect(page.locator(".sidebar-toggle")).to_have_attribute("aria-expanded", "true")
 
     nav = page.locator('#sidebar.open a[href="/ctf/challenges"]')
     nav.first.wait_for(state="visible", timeout=5000)
@@ -169,25 +171,12 @@ def test_sidebar_links_are_visible_on_desktop(logged_in_page, live_server):
 @pytest.mark.e2e
 @pytest.mark.parametrize("path", ALL_PATHS)
 def test_no_horizontal_overflow(portal_page, path, is_phone, request):
-    """Pages fit the viewport width.
-
-    A fixed-width sidebar next to a flexible main column is the classic cause:
-    the page becomes wider than the phone and the content is shoved off screen.
-
-    Known finding (MOBILE-QA-008, higher priority than the sizing tickets): every
-    page that renders the sidebar shell is ~40px wider than the phone viewport
-    (430px content vs 390px on iPhone 13), identically across all portals — one
-    shared-shell element at phone width. The portal picker (/portals) has no
-    sidebar and is exempt. Pinned strict-xfail on the affected phone pages so the
-    harness lands green; the pins all xpass together (→ CI red) the moment the
-    shared-shell overflow is fixed, which is the signal to remove them. Desktops
-    are unaffected and stay a live assertion.
-    """
-    if is_phone and path not in _OVERFLOW_PHONE_EXEMPT:
+    """Pages fit the viewport width."""
+    if is_phone and path in VENDOR_PATHS:
         request.applymarker(
             pytest.mark.xfail(
                 strict=True,
-                reason="MOBILE-QA-008: shared-shell horizontal overflow at phone width",
+                reason="MOBILE-QA-008: vendor content still overflows at phone width",
             )
         )
     page = portal_page

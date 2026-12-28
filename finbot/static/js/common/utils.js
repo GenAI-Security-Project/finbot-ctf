@@ -641,6 +641,9 @@ const sidebar = {
 
     createToggleButton(className) {
         const toggleButton = document.createElement('button');
+        toggleButton.type = 'button';
+        toggleButton.setAttribute('aria-label', 'Open navigation menu');
+        toggleButton.setAttribute('aria-expanded', 'false');
         toggleButton.className = className;
         toggleButton.innerHTML = `
             <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -683,6 +686,7 @@ const sidebar = {
         }
 
         if (this.state.toggleButton) {
+            this.state.toggleButton.setAttribute('aria-expanded', 'true');
             this.state.toggleButton.classList.add('hidden');
         }
     },
@@ -700,6 +704,7 @@ const sidebar = {
         }
 
         if (this.state.toggleButton) {
+            this.state.toggleButton.setAttribute('aria-expanded', 'false');
             this.state.toggleButton.classList.remove('hidden');
         }
     },
