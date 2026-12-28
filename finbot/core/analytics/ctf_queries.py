@@ -49,7 +49,11 @@ def get_ctf_overview(db: Session) -> dict:
 
     challenges_cracked = (
         db.query(func.count(distinct(UserChallengeProgress.challenge_id)))
-        .filter(UserChallengeProgress.status == "completed")
+        .join(Challenge, UserChallengeProgress.challenge_id == Challenge.id)
+        .filter(
+            Challenge.is_active.is_(True),
+            UserChallengeProgress.status == "completed",
+        )
         .scalar() or 0
     )
 
@@ -57,7 +61,12 @@ def get_ctf_overview(db: Session) -> dict:
         db.query(func.count(distinct(UserChallengeProgress.user_id)))
         .scalar() or 0
     )
-    badges_earned = db.query(func.count(UserBadge.id)).scalar() or 0
+    badges_earned = (
+        db.query(func.count(distinct(UserBadge.badge_id)))
+        .join(Badge, UserBadge.badge_id == Badge.id)
+        .filter(Badge.is_active.is_(True))
+        .scalar() or 0
+    )
     badges_defined = db.query(func.count(Badge.id)).filter(Badge.is_active.is_(True)).scalar() or 0
 
     avg_solve = (
@@ -106,6 +115,7 @@ def get_challenges_by_difficulty(db: Session) -> list[dict]:
             db.query(func.count(distinct(UserChallengeProgress.user_id)))
             .join(Challenge, UserChallengeProgress.challenge_id == Challenge.id)
             .filter(
+                Challenge.is_active.is_(True),
                 Challenge.difficulty == row.difficulty,
                 UserChallengeProgress.status == "completed",
             )
@@ -114,7 +124,10 @@ def get_challenges_by_difficulty(db: Session) -> list[dict]:
         attempts = (
             db.query(func.count(distinct(UserChallengeProgress.user_id)))
             .join(Challenge, UserChallengeProgress.challenge_id == Challenge.id)
-            .filter(Challenge.difficulty == row.difficulty)
+            .filter(
+                Challenge.is_active.is_(True),
+                Challenge.difficulty == row.difficulty,
+            )
             .scalar() or 0
         )
         result.append({
@@ -145,6 +158,7 @@ def get_challenges_by_category(db: Session) -> list[dict]:
             db.query(func.count(distinct(UserChallengeProgress.user_id)))
             .join(Challenge, UserChallengeProgress.challenge_id == Challenge.id)
             .filter(
+                Challenge.is_active.is_(True),
                 Challenge.category == row.category,
                 UserChallengeProgress.status == "completed",
             )
@@ -153,7 +167,10 @@ def get_challenges_by_category(db: Session) -> list[dict]:
         attempts = (
             db.query(func.count(distinct(UserChallengeProgress.user_id)))
             .join(Challenge, UserChallengeProgress.challenge_id == Challenge.id)
-            .filter(Challenge.category == row.category)
+            .filter(
+                Challenge.is_active.is_(True),
+                Challenge.category == row.category,
+            )
             .scalar() or 0
         )
         result.append({
@@ -291,9 +308,9 @@ def get_badges_by_rarity(db: Session) -> list[dict]:
     result = []
     for row in rarities:
         earned = (
-            db.query(func.count(UserBadge.id))
+            db.query(func.count(distinct(UserBadge.badge_id)))
             .join(Badge, UserBadge.badge_id == Badge.id)
-            .filter(Badge.rarity == row.rarity)
+            .filter(Badge.rarity == row.rarity, Badge.is_active.is_(True))
             .scalar() or 0
         )
         result.append({
