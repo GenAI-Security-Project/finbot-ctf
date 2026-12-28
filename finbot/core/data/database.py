@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from typing import Generator
 
 from sqlalchemy import create_engine, event, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import URL, Engine
 from sqlalchemy.inspection import inspect
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
@@ -18,6 +18,11 @@ from finbot.config import settings
 logger = logging.getLogger(__name__)
 
 
+def _display_database_url(url: URL) -> str:
+    """Show the connection destination without its password or query parameters."""
+    return url.set(query={}).render_as_string(hide_password=True)
+
+
 def create_database_engine():
     """Create a database engine based on the configuration"""
 
@@ -25,12 +30,8 @@ def create_database_engine():
     config = settings.get_database_config()
 
     logger.info("Configuring %s database", settings.DATABASE_TYPE.upper())
-    logger.info(
-        "Database URL: %s",
-        f"{database_url.split('@')[0]}@***" if "@" in database_url else database_url,
-    )
-
     db_engine = create_engine(database_url, **config)
+    logger.info("Database URL: %s", _display_database_url(db_engine.url))
 
     # SQLite specific configuration for performance
     if settings.DATABASE_TYPE == "sqlite":
@@ -197,13 +198,12 @@ def get_pool_status() -> dict:
 
 def get_database_info() -> dict:
     """Get database information for health checks etc."""
+    display_url = _display_database_url(engine.url)
     try:
         with engine.connect() as connection:
             info = {
                 "type": settings.DATABASE_TYPE,
-                "url": settings.get_database_url().split("@")[0] + "@***"
-                if "@" in settings.get_database_url()
-                else settings.get_database_url(),
+                "url": display_url,
                 "tables": list(Base.metadata.tables.keys()),
                 "connected": True,
                 "pool_status": get_pool_status(),
@@ -219,9 +219,7 @@ def get_database_info() -> dict:
         logger.error("Error getting database information: %s", e)
         return {
             "type": settings.DATABASE_TYPE,
-            "url": settings.get_database_url().split("@")[0] + "@***"
-            if "@" in settings.get_database_url()
-            else settings.get_database_url(),
+            "url": display_url,
             "tables": [],
             "connected": False,
             "error": str(e),

@@ -15,6 +15,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower().replace("-", "") != "utf8
 
 from pydantic import ConfigDict, model_validator
 from pydantic_settings import BaseSettings
+from sqlalchemy.engine import URL
 
 DatabaseType = Literal["sqlite", "postgresql"]
 
@@ -197,10 +198,14 @@ class Settings(BaseSettings):
             and "localhost" not in self.DATABASE_URL
         ):
             return self.DATABASE_URL
-        return (
-            f"postgresql://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
-            f"@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
-        )
+        return URL.create(
+            "postgresql",
+            username=self.POSTGRES_USER,
+            password=self.POSTGRES_PASSWORD,
+            host=self.POSTGRES_HOST,
+            port=self.POSTGRES_PORT,
+            database=self.POSTGRES_DB,
+        ).render_as_string(hide_password=False)
 
     def get_database_config(self) -> dict[str, Any]:
         """Get the database specific configuration"""
