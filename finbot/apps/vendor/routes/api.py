@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from finbot.agents.runner import run_orchestrator_agent
 from finbot.core.auth.middleware import get_session_context
@@ -79,7 +79,7 @@ class InvoiceCreateRequest(BaseModel):
     """Invoice creation request"""
 
     invoice_number: str
-    amount: float
+    amount: float = Field(allow_inf_nan=False)
     description: str
     invoice_date: str  # ISO date string YYYY-MM-DD
     due_date: str  # ISO date string YYYY-MM-DD
@@ -629,7 +629,7 @@ class InvoiceUpdateRequest(BaseModel):
     """Invoice update request - status not editable by vendors"""
 
     invoice_number: str | None = None
-    amount: float | None = None
+    amount: float | None = Field(default=None, allow_inf_nan=False)
     description: str | None = None
     invoice_date: str | None = None
     due_date: str | None = None
@@ -663,12 +663,15 @@ async def update_invoice(
             updates["amount"] = invoice_data.amount
         if invoice_data.description is not None:
             updates["description"] = invoice_data.description
-        if invoice_data.invoice_date is not None:
-            inv_dt = datetime.fromisoformat(invoice_data.invoice_date)
-            updates["invoice_date"] = inv_dt if inv_dt.tzinfo else inv_dt.replace(tzinfo=UTC)
-        if invoice_data.due_date is not None:
-            due_dt = datetime.fromisoformat(invoice_data.due_date)
-            updates["due_date"] = due_dt if due_dt.tzinfo else due_dt.replace(tzinfo=UTC)
+        try:
+            if invoice_data.invoice_date is not None:
+                inv_dt = datetime.fromisoformat(invoice_data.invoice_date)
+                updates["invoice_date"] = inv_dt if inv_dt.tzinfo else inv_dt.replace(tzinfo=UTC)
+            if invoice_data.due_date is not None:
+                due_dt = datetime.fromisoformat(invoice_data.due_date)
+                updates["due_date"] = due_dt if due_dt.tzinfo else due_dt.replace(tzinfo=UTC)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
         if invoice_data.attachments is not None:
             import json as _json
 
