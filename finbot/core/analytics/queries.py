@@ -195,7 +195,7 @@ def get_response_time_percentiles(
     since = _since(days)
     q = (
         db.query(PageView.response_time_ms)
-        .filter(PageView.response_time_ms.isnot(None))
+        .filter(PageView.response_time_ms.isnot(None), _HUMAN)
         .order_by(PageView.response_time_ms)
     )
     if since:
@@ -225,7 +225,7 @@ def get_daily_latency(
             func.date(PageView.timestamp).label("day"),
             PageView.response_time_ms,
         )
-        .filter(PageView.response_time_ms.isnot(None))
+        .filter(PageView.response_time_ms.isnot(None), _HUMAN)
         .order_by(func.date(PageView.timestamp), PageView.response_time_ms)
     )
     if since:
