@@ -95,6 +95,36 @@ class OpenAIClient:
                     tool_calls=[],
                 )
 
+            # A response the provider itself marked as failed is not a success,
+            # even though it arrives with an empty output instead of an error.
+            status = getattr(response, "status", None)
+            if status in ("failed", "cancelled"):
+                error = getattr(response, "error", None)
+                error_code = getattr(error, "code", None) if error is not None else None
+                error_message = (
+                    getattr(error, "message", None) if error is not None else None
+                )
+                logger.warning(
+                    "OpenAI response %s for model %s: %s (%s)",
+                    status,
+                    model,
+                    error_message,
+                    error_code,
+                )
+                return LLMResponse(
+                    content="",
+                    provider="openai",
+                    success=False,
+                    metadata={
+                        "response_id": getattr(response, "id", None),
+                        "status": status,
+                        "error_code": error_code,
+                        "error_message": error_message,
+                    },
+                    messages=input_list,
+                    tool_calls=[],
+                )
+
             output = response.output if isinstance(response.output, list) else []
             if not isinstance(response.output, list) and response.output:
                 logger.warning(

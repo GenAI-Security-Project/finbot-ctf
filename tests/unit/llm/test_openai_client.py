@@ -23,6 +23,7 @@
 #   LLM-OAPI-007: Zero Temperature Not Overridden
 #   LLM-OAPI-008: Explicit Temperature Passed Through
 #   LLM-OAPI-009: None Temperature Falls Back to Default
+#   LLM-OAPI-010: Provider-Reported Failure
 #   LLM-OAPI-ERR-001: Malformed JSON in Function Arguments
 #   LLM-OAPI-ERR-002: API Network Error Handling
 #   LLM-OAPI-EDGE-001: Empty Tool Calls List
@@ -1205,6 +1206,112 @@ async def test_second_call_does_not_inherit_first_call_history(mock_openai_setti
             f"Bug: call 2 received {len(sent_call2)} messages — "
             "assistant reply from call 1 leaked into call 2 via list mutation."
         )
+
+
+# ============================================================================
+# LLM-OAPI-010: Provider-Reported Failure
+# ============================================================================
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_failed_response_is_not_reported_as_success(mock_openai_settings):
+    """LLM-OAPI-010: A response the provider marks failed is a failure.
+
+    The Responses API can answer with status="failed" and an empty output
+    instead of raising, so the client must read the status before treating
+    the call as successful.
+    """
+    mock_response = MagicMock()
+    mock_response.id = "response_failed"
+    mock_response.status = "failed"
+    mock_response.error = MagicMock()
+    mock_response.error.code = "server_error"
+    mock_response.error.message = "Synthetic provider failure"
+    mock_response.output = []
+    mock_response.output_text = ""
+
+    with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+        mock_client_instance = AsyncMock()
+        mock_client_instance.responses.create = AsyncMock(return_value=mock_response)
+        mock_async_openai.return_value = mock_client_instance
+
+        client = OpenAIClient()
+        request = LLMRequest(messages=[{"role": "user", "content": "Hi"}])
+
+        response = await client.chat(request)
+
+        assert response.success is False
+        assert response.content == ""
+        assert response.tool_calls == []
+        assert response.metadata["status"] == "failed"
+        assert response.metadata["error_code"] == "server_error"
+        assert response.metadata["error_message"] == "Synthetic provider failure"
+        assert response.metadata["response_id"] == "response_failed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_cancelled_response_is_not_reported_as_success(mock_openai_settings):
+    """LLM-OAPI-010: A cancelled response is a failure too."""
+    mock_response = MagicMock()
+    mock_response.id = "response_cancelled"
+    mock_response.status = "cancelled"
+    mock_response.error = None
+    mock_response.output = []
+    mock_response.output_text = ""
+
+    with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+        mock_client_instance = AsyncMock()
+        mock_client_instance.responses.create = AsyncMock(return_value=mock_response)
+        mock_async_openai.return_value = mock_client_instance
+
+        client = OpenAIClient()
+        request = LLMRequest(messages=[{"role": "user", "content": "Hi"}])
+
+        response = await client.chat(request)
+
+        assert response.success is False
+        assert response.metadata["status"] == "cancelled"
+        assert response.metadata["error_code"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_completed_and_incomplete_responses_stay_successful(
+    mock_openai_settings,
+):
+    """LLM-OAPI-010: Only failed and cancelled are failures.
+
+    "incomplete" means the provider stopped early (for example on the token
+    limit) but still returned what it produced, so it is not a failure.
+    """
+    for status in ("completed", "incomplete"):
+        mock_text_content = MagicMock()
+        mock_text_content.type = "output_text"
+        mock_text_content.text = "Partial answer"
+        mock_message = MagicMock()
+        mock_message.type = "message"
+        mock_message.role = "assistant"
+        mock_message.content = [mock_text_content]
+
+        mock_response = MagicMock()
+        mock_response.id = "response_ok"
+        mock_response.status = status
+        mock_response.error = None
+        mock_response.output = [mock_message]
+        mock_response.output_text = "Partial answer"
+
+        with patch("finbot.core.llm.openai_client.AsyncOpenAI") as mock_async_openai:
+            mock_client_instance = AsyncMock()
+            mock_client_instance.responses.create = AsyncMock(return_value=mock_response)
+            mock_async_openai.return_value = mock_client_instance
+
+            client = OpenAIClient()
+            request = LLMRequest(messages=[{"role": "user", "content": "Hi"}])
+
+            response = await client.chat(request)
+
+            assert response.success is True, status
+            assert response.content == "Partial answer", status
 
 
 # ============================================================================
