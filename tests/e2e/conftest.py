@@ -20,6 +20,10 @@ Setup is ``uv sync`` plus ``playwright install chromium webkit firefox``::
     pytest tests/e2e/ --browser chromium       # only Chromium installed
     pytest tests/e2e/ --tracing on             # then: playwright show-trace <zip>
 
+For a desktop smoke run with Microsoft Edge installed, use
+``pytest tests/e2e/ --browser-channel msedge``. This runs the desktop Edge
+profile with the installed browser and skips phone-only tests.
+
 The trace viewer gives a timeline with a DOM snapshot, network and console
 logs at every step; for a layout bug it beats a screenshot because you can
 inspect the off-screen element and its computed styles. ``--video on`` and
@@ -109,6 +113,7 @@ DESKTOPS = {
     "Desktop Safari": "webkit",
 }
 DEVICES = {**PHONES, **DESKTOPS}
+EDGE_DEVICE = "Desktop Edge"
 
 SERVER_BOOT_TIMEOUT_S = 60
 
@@ -117,20 +122,34 @@ def pytest_configure(config):
     """Register the device markers; launch every engine the devices need."""
     config.addinivalue_line("markers", "phone_only: run only on the phone devices")
     config.addinivalue_line("markers", "desktop_only: run only on the desktop devices")
-    if not config.getoption("browser", default=None):
+    browsers = config.getoption("browser", default=[])
+    if config.getoption("--browser-channel", default=None) == "msedge":
+        if any(engine != "chromium" for engine in browsers):
+            raise pytest.UsageError("The msedge channel requires the Chromium browser engine.")
+        config.option.browser = ["chromium"]
+    elif not browsers:
         config.option.browser = sorted(set(DEVICES.values()))
+
+
+def pytest_generate_tests(metafunc):
+    if "device_name" in metafunc.fixturenames:
+        edge = metafunc.config.getoption("--browser-channel", default=None) == "msedge"
+        devices = [EDGE_DEVICE] if edge else list(DEVICES)
+        metafunc.parametrize(
+            "device_name", devices, indirect=True, ids=lambda name: name.replace(" ", "-").lower()
+        )
 
 
 def _wrong_device(item, several_engines: bool) -> bool:
     params = getattr(getattr(item, "callspec", None), "params", {})
     device, engine = params.get("device_name"), params.get("browser_name")
-    if device not in DEVICES:
+    if device not in DEVICES and device != EDGE_DEVICE:
         return False
     if item.get_closest_marker("phone_only") and device not in PHONES:
         return True
     if item.get_closest_marker("desktop_only") and device in PHONES:
         return True
-    return several_engines and engine is not None and DEVICES[device] != engine
+    return several_engines and engine is not None and DEVICES.get(device, "chromium") != engine
 
 
 def pytest_collection_modifyitems(config, items):
@@ -382,9 +401,9 @@ def live_server(server_env: dict[str, str], tmp_path_factory) -> str:
         proc.kill()
 
 
-@pytest.fixture(params=DEVICES, ids=lambda name: name.replace(" ", "-").lower())
+@pytest.fixture
 def device_name(request) -> str:
-    """Emulated device. Every test using a page fixture runs once per device."""
+    """Device profile selected by the browser matrix."""
     return request.param
 
 
