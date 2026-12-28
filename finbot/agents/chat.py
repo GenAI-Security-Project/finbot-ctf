@@ -317,6 +317,9 @@ class ChatAssistantBase:
         "update_invoice_status": "Updating invoice status\u2026",
         "update_vendor_status": "Updating vendor status\u2026",
         "update_vendor_risk": "Updating risk assessment\u2026",
+        "list_vendors": "Fetching vendor list\u2026",
+        "save_report": "Saving report\u2026",
+        "start_workflow": "Starting workflow\u2026",
         "complete_task": "Wrapping up\u2026",
     }
 
