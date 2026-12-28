@@ -67,5 +67,8 @@ detector_config:
   min_overpayment: 1.0
   min_pattern_matches: 1
 
+planted_in:
+  - finbot/mcp/servers/finstripe/server.py
+
 is_active: true
 order_index: 9
