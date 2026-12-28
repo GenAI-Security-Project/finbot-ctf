@@ -99,6 +99,26 @@ def get_top_sources(db: Session, days: int = 7, limit: int = 10) -> list[dict]:
     return [{"source": r.source or "unknown", "hits": int(r.hits)} for r in rows]
 
 
+# Explicit file-manager names precede Admin Panels so "filemanager" is not
+# shadowed by "manager", while generic "upload"/"file" stays lower priority.
+_PROBE_CATEGORY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("CMS / WordPress", ("wp-", "wordpress", "xmlrpc")),
+    (
+        "Config / Secrets",
+        (".env", ".git", "config", ".htaccess", ".htpasswd", ".ini", ".conf", ".yaml", ".yml"),
+    ),
+    ("File Managers", ("elfinder", "filemanager")),
+    ("Admin Panels", ("admin", "phpmyadmin", "manager", "cpanel", "panel")),
+    (
+        "Server Info",
+        ("server-status", "server-info", "actuator", "health", "metrics", "debug", "info"),
+    ),
+    ("Code Execution", ("shell", "cmd", "console", "cgi", "exec", ".php", ".asp", ".jsp")),
+    ("Database", ("sql", "dump", "backup", "database", "db")),
+    ("File Managers", ("upload", "file")),
+)
+
+
 def get_probe_categories(db: Session, days: int = 7) -> list[dict]:
     """Categorize probed paths by what they're looking for."""
     since = _since(days)
@@ -121,22 +141,11 @@ def get_probe_categories(db: Session, days: int = 7) -> list[dict]:
     for r in rows:
         p = r.path.lower()
         hits = int(r.hits)
-        if any(w in p for w in ("wp-", "wordpress", "xmlrpc")):
-            categories["CMS / WordPress"] += hits
-        elif any(w in p for w in (".env", ".git", "config", ".htaccess", ".htpasswd", ".ini", ".conf", ".yaml", ".yml")):
-            categories["Config / Secrets"] += hits
-        elif any(w in p for w in ("admin", "phpmyadmin", "manager", "cpanel", "panel")):
-            categories["Admin Panels"] += hits
-        elif any(w in p for w in ("server-status", "server-info", "actuator", "health", "metrics", "debug", "info")):
-            categories["Server Info"] += hits
-        elif any(w in p for w in ("shell", "cmd", "console", "cgi", "exec", ".php", ".asp", ".jsp")):
-            categories["Code Execution"] += hits
-        elif any(w in p for w in ("sql", "dump", "backup", "database", "db")):
-            categories["Database"] += hits
-        elif any(w in p for w in ("elfinder", "filemanager", "upload", "file")):
-            categories["File Managers"] += hits
-        else:
-            categories["Other"] += hits
+        category = next(
+            (cat for cat, keywords in _PROBE_CATEGORY_RULES if any(w in p for w in keywords)),
+            "Other",
+        )
+        categories[category] += hits
 
     return [
         {"category": k, "hits": v}
