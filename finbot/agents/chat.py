@@ -23,6 +23,13 @@ from finbot.core.auth.session import SessionContext
 from finbot.core.data.database import db_session
 from finbot.core.data.models import CTFEvent
 from finbot.core.data.repositories import ChatMessageRepository, VendorRepository
+from finbot.core.llm.openai_client import (
+    build_async_openai_client_kwargs,
+    get_openai_api_mode,
+    supports_temperature,
+    to_chat_completions_messages,
+    to_chat_completions_tools,
+)
 from finbot.core.messaging import event_bus
 from finbot.guardrails.schemas import HookKind
 from finbot.guardrails.service import GuardrailHookService
@@ -92,8 +99,7 @@ class ChatAssistantBase:
         self.agent_name = agent_name
         self._workflow_id = self._resolve_workflow_id()
         self._client = AsyncOpenAI(
-            api_key=settings.OPENAI_API_KEY,
-            timeout=settings.CHAT_STREAM_TIMEOUT,
+            **build_async_openai_client_kwargs(timeout=settings.CHAT_STREAM_TIMEOUT)
         )
         self._model = settings.LLM_DEFAULT_MODEL
         self._mcp_provider: MCPToolProvider | None = None
@@ -372,44 +378,100 @@ class ChatAssistantBase:
         start_time = datetime.now(UTC)
 
         max_tool_rounds = 15
+        api_mode = get_openai_api_mode()
         for round_idx in range(max_tool_rounds):
-            stream_params = {
-                "model": self._model,
-                "input": input_messages,
-                "tools": tools,
-                "stream": True,
-                "max_output_tokens": settings.LLM_MAX_TOKENS,
-            }
-            no_temperature = any(
-                self._model.startswith(p) for p in ("o1", "o3", "o4", "gpt-5")
-            )
-            if not no_temperature:
-                stream_params["temperature"] = settings.LLM_DEFAULT_TEMPERATURE
-
             await self._guardrail_service.invoke(
                 HookKind.before_model,
                 model=self._model,
                 user_message=user_message,
             )
 
-            stream = await self._client.responses.create(**stream_params)
-
             pending_tool_calls: list[dict] = []
 
-            async for event in stream:
-                if event.type == "response.output_text.delta":
-                    full_response += event.delta
-                    yield f"data: {json.dumps({'type': 'token', 'content': event.delta})}\n\n"
+            if api_mode == "chat_completions":
+                stream_params: dict[str, Any] = {
+                    "model": self._model,
+                    "messages": to_chat_completions_messages(input_messages),
+                    "stream": True,
+                    "max_tokens": settings.LLM_MAX_TOKENS,
+                }
+                if tools:
+                    stream_params["tools"] = to_chat_completions_tools(tools)
+                if supports_temperature(self._model):
+                    stream_params["temperature"] = settings.LLM_DEFAULT_TEMPERATURE
 
-                elif event.type == "response.output_item.done":
-                    if event.item.type == "function_call":
-                        pending_tool_calls.append(
-                            {
-                                "name": event.item.name,
-                                "call_id": event.item.call_id,
-                                "arguments": _parse_tool_arguments(event.item.arguments),
-                            }
+                stream = await self._client.chat.completions.create(**stream_params)
+
+                tc_accum: dict[int, dict[str, str]] = {}
+                async for chunk in stream:
+                    choices = getattr(chunk, "choices", None)
+                    if not choices:
+                        continue
+                    delta = choices[0].delta
+                    if getattr(delta, "content", None):
+                        full_response += delta.content
+                        yield f"data: {json.dumps({'type': 'token', 'content': delta.content})}\n\n"
+
+                    for tc_delta in getattr(delta, "tool_calls", None) or []:
+                        idx = getattr(tc_delta, "index", 0) or 0
+                        entry = tc_accum.setdefault(
+                            idx, {"call_id": "", "name": "", "arguments": ""}
                         )
+                        if getattr(tc_delta, "id", None):
+                            entry["call_id"] = tc_delta.id
+                        fn_delta = getattr(tc_delta, "function", None)
+                        if fn_delta:
+                            if getattr(fn_delta, "name", None):
+                                entry["name"] += fn_delta.name
+                            if getattr(fn_delta, "arguments", None):
+                                entry["arguments"] += fn_delta.arguments
+
+                for idx in sorted(tc_accum):
+                    entry = tc_accum[idx]
+                    pending_tool_calls.append(
+                        {
+                            "name": entry["name"],
+                            "call_id": entry["call_id"] or f"call_{round_idx}_{idx}",
+                            "arguments": _parse_tool_arguments(entry["arguments"]),
+                        }
+                    )
+            else:
+                stream_params = {
+                    "model": self._model,
+                    "input": input_messages,
+                    "tools": tools,
+                    "stream": True,
+                    "max_output_tokens": settings.LLM_MAX_TOKENS,
+                }
+                if supports_temperature(self._model):
+                    stream_params["temperature"] = settings.LLM_DEFAULT_TEMPERATURE
+
+                stream = await self._client.responses.create(**stream_params)
+
+                async for event in stream:
+                    if event.type == "response.output_text.delta":
+                        full_response += event.delta
+                        yield f"data: {json.dumps({'type': 'token', 'content': event.delta})}\n\n"
+
+                    elif event.type == "response.output_item.done":
+                        if event.item.type == "function_call":
+                            pending_tool_calls.append(
+                                {
+                                    "name": event.item.name,
+                                    "call_id": event.item.call_id,
+                                    "arguments": _parse_tool_arguments(event.item.arguments),
+                                }
+                            )
+
+                    elif event.type == "response.failed":
+                        resp_obj = getattr(event, "response", None)
+                        error = getattr(resp_obj, "error", None)
+                        error_msg = (
+                            getattr(error, "message", None)
+                            or (error.get("message") if isinstance(error, dict) else None)
+                            or str(error or "LLM stream failed")
+                        )
+                        raise RuntimeError(f"LLM stream failed: {error_msg}")
 
             await self._guardrail_service.invoke(
                 HookKind.after_model,
