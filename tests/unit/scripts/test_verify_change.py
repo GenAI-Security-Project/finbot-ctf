@@ -404,6 +404,33 @@ def test_vc_006_run_planted_without_junit_report(monkeypatch, passed):
     assert vc.run_planted({(A_TEST, "test_guard"): {"c1"}}) == (passed, set())
 
 
+@pytest.mark.parametrize("fail", [False, True], ids=["all-pass", "one-fails"])
+def test_vc_006_run_planted_reads_real_parameterized_junit(tmp_path, monkeypatch, fail):
+    """Exercise actual pytest node IDs, not only hand-written XML."""
+    monkeypatch.setattr(vc, "project_root", tmp_path)
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    (tmp_path / "pytest.ini").write_text(
+        "[pytest]\nmarkers = planted_bug(challenge): synthetic guard\n", encoding="utf-8"
+    )
+    path = tmp_path / "tests/test_guard.py"
+    path.parent.mkdir()
+    path.write_text(
+        "import pytest\n\n"
+        '@pytest.mark.planted_bug("c1")\n'
+        "class TestGuard:\n"
+        '    @pytest.mark.parametrize("value", [1, 2])\n'
+        "    def test_param(self, value):\n"
+        f"        assert value <= {1 if fail else 2}\n\n"
+        '@pytest.mark.planted_bug("c2")\n'
+        "def test_other():\n"
+        "    assert True\n",
+        encoding="utf-8",
+    )
+    marked = {(path, "TestGuard.test_param"): {"c1"}, (path, "test_other"): {"c2"}}
+
+    assert vc.run_planted(marked) == (not fail, {"c1"} if fail else set())
+
+
 # =============================================================================
 # VC-007: Windows Path Separators
 # =============================================================================
