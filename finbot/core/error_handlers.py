@@ -7,6 +7,7 @@ from typing import Any, Dict
 from fastapi import HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.templating import Jinja2Templates
 
@@ -161,6 +162,33 @@ async def internal_server_error_handler(request: Request, exc: Exception):
     return render_error_page(request, 500)
 
 
+# PostgreSQL SQLSTATE for numeric_value_out_of_range ("bigint out of range")
+PG_NUMERIC_VALUE_OUT_OF_RANGE = "22003"
+
+
+def is_out_of_range_number(exc: Exception) -> bool:
+    """True when the database rejected a number too large for its integer type.
+
+    SQLite's driver raises OverflowError before the query runs; PostgreSQL
+    reports SQLSTATE 22003, which SQLAlchemy wraps in DataError.
+    """
+    if isinstance(exc, OverflowError):
+        return True
+    return getattr(getattr(exc, "orig", None), "pgcode", None) == PG_NUMERIC_VALUE_OUT_OF_RANGE
+
+
+async def out_of_range_number_handler(request: Request, exc: Exception):
+    """Answer 400 for an id, limit or offset beyond the database integer range."""
+    if not is_out_of_range_number(exc):
+        return await internal_server_error_handler(request, exc)
+    return await http_exception_handler(
+        request,
+        StarletteHTTPException(
+            status_code=400, detail="A number in the request is out of range"
+        ),
+    )
+
+
 def register_error_handlers(app):
     """Register all error handlers with the FastAPI app."""
     app.add_exception_handler(HTTPException, fastapi_http_exception_handler)
@@ -168,3 +196,5 @@ def register_error_handlers(app):
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
     app.add_exception_handler(404, not_found_handler)
     app.add_exception_handler(500, internal_server_error_handler)
+    app.add_exception_handler(OverflowError, out_of_range_number_handler)
+    app.add_exception_handler(DataError, out_of_range_number_handler)
