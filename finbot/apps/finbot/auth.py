@@ -48,8 +48,7 @@ async def request_magic_link(
             token=token,
             email=email,
             session_id=session_id,
-            expires_at=datetime.now(UTC)
-            + timedelta(minutes=settings.MAGIC_LINK_EXPIRY_MINUTES),
+            expires_at=datetime.now(UTC) + timedelta(minutes=settings.MAGIC_LINK_EXPIRY_MINUTES),
             ip_address=request.client.host if request.client else None,
         )
         db.add(magic_token)
@@ -90,9 +89,7 @@ async def verify_magic_link(request: Request, token: str):
     db = SessionLocal()
     try:
         # Find token
-        magic_token = (
-            db.query(MagicLinkToken).filter(MagicLinkToken.token == token).first()
-        )
+        magic_token = db.query(MagicLinkToken).filter(MagicLinkToken.token == token).first()
 
         if not magic_token:
             return template_response(
@@ -114,9 +111,26 @@ async def verify_magic_link(request: Request, token: str):
                 },
             )
 
-        # Mark token as used
-        magic_token.used_at = datetime.now(UTC)
+        # Atomically claim the token so concurrent requests cannot replay it
+        now = datetime.now(UTC)
+        claimed = (
+            db.query(MagicLinkToken)
+            .filter(
+                MagicLinkToken.token == token,
+                MagicLinkToken.used_at.is_(None),
+            )
+            .update({"used_at": now}, synchronize_session=False)
+        )
         db.commit()
+        if claimed != 1:
+            return template_response(
+                request,
+                "auth-error.html",
+                {
+                    "error": "Invalid link",
+                    "message": "This sign-in link is invalid or has already been used.",
+                },
+            )
 
         # Determine which session to upgrade:
         # 1. Prefer the current browser's session (the one clicking the link)
