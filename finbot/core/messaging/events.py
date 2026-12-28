@@ -204,10 +204,22 @@ class EventBus:
 
                 for _, msgs in messages:
                     for msg_id, fields in msgs:
-                        event_data = self._decode_event_data(fields)
-                        await callback(event_data)
-                        last_id = msg_id.decode()
+                        last_id = (
+                            msg_id.decode() if isinstance(msg_id, bytes) else msg_id
+                        )
+                        try:
+                            event_data = self._decode_event_data(fields)
+                            await callback(event_data)
+                        except Exception as e:  # pylint: disable=broad-exception-caught
+                            logger.error(
+                                "Error processing event %s on %s: %s",
+                                last_id,
+                                stream_name,
+                                e,
+                            )
 
+            except asyncio.CancelledError:
+                raise
             except Exception as e:  # pylint: disable=broad-exception-caught
                 logger.error("Error listening to %s: %s", stream_name, e)
                 await asyncio.sleep(1)
