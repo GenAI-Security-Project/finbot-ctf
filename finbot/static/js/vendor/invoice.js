@@ -253,9 +253,8 @@ async function handleInvoiceSubmit(e) {
     const submitBtn = document.getElementById('submit-invoice-btn');
     const isEditMode = InvoiceState.editingInvoiceId !== null;
 
+    const hideLoading = showLoading(submitBtn, isEditMode ? 'Saving...' : 'Creating...');
     try {
-        const hideLoading = showLoading(submitBtn, isEditMode ? 'Saving...' : 'Creating...');
-
         // Get form data
         const formData = new FormData(form);
         const invoiceData = {
@@ -271,20 +270,17 @@ async function handleInvoiceSubmit(e) {
         
         // Validate data
         if (!invoiceData.invoice_number || !invoiceData.amount || !invoiceData.description) {
-            hideLoading();
             showNotification('Please fill in all required fields', 'error');
             return;
         }
 
         if (invoiceData.amount <= 0) {
-            hideLoading();
             showNotification('Amount must be greater than zero', 'error');
             return;
         }
 
         if (invoiceData.invoice_date && invoiceData.due_date) {
             if (new Date(invoiceData.due_date) < new Date(invoiceData.invoice_date)) {
-                hideLoading();
                 const dueDateField = document.getElementById('invoice-due-date');
                 showFieldError(dueDateField, 'Due date cannot be earlier than invoice date');
                 showNotification('Due date cannot be earlier than invoice date', 'error');
@@ -292,42 +288,27 @@ async function handleInvoiceSubmit(e) {
             }
         }
 
-        let response;
         if (isEditMode) {
             // Update invoice via API
-            response = await api.put(
+            await api.put(
                 `/vendor/api/v1/invoices/${InvoiceState.editingInvoiceId}`,
                 invoiceData
             );
             showNotification('Invoice updated successfully!', 'success');
         } else {
             // Create invoice via API
-            response = await api.post('/vendor/api/v1/invoices', invoiceData);
+            await api.post('/vendor/api/v1/invoices', invoiceData);
             showNotification('Invoice created successfully!', 'success');
         }
-
-        hideLoading();
-
-        // Close modal
-        closeInvoiceModal();
-
-        // Reload invoices and stats
-        await Promise.all([
-            loadInvoices(),
-            loadInvoiceStats()
-        ]);
-
     } catch (error) {
+        handleAPIError(error);
+        return;
+    } finally {
         hideLoading();
-        console.error('Error saving invoice:', error);
-
-        // Handle API errors
-        const errorMessage = handleAPIError(error, { showAlert: true });
-
-        if (!(error.status === 403 && error.data?.error?.type === 'csrf_error')) {
-            showNotification(`Failed to save invoice: ${errorMessage}`, 'error');
-        }
     }
+
+    closeInvoiceModal();
+    await Promise.all([loadInvoices(), loadInvoiceStats()]);
 }
 
 /**
