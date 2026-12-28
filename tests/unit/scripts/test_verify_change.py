@@ -339,6 +339,36 @@ def test_vc_006_accepts_existing_file_inside_repository(tmp_path, monkeypatch):
     ) == []
 
 
+def test_vc_006_claim_preserves_unrelated_gaps_and_combines_guards():
+    shared = REPO_ROOT / "finbot/shared.py"
+    second = REPO_ROOT / "finbot/second.py"
+    unrelated = REPO_ROOT / "finbot/unrelated.py"
+    existing = REPO_ROOT / "finbot/existing.py"
+    other_test = REPO_ROOT / "tests/unit/test_other.py"
+    existing_test = REPO_ROOT / "tests/unit/test_existing.py"
+    changes = vc.Changes(
+        affected={existing_test}, tested=[existing], untested=[shared, second, unrelated]
+    )
+    bugs = vc.PlantedBugs(
+        {"c1": ["finbot/shared.py", "finbot/second.py"], "c2": ["finbot/shared.py"]},
+        {(A_TEST, "test_one"): {"c1"}, (other_test, "test_two"): {"c2"}},
+        {},
+        [],
+    )
+
+    bugs.claim(changes)
+
+    assert changes.untested == [unrelated]
+    assert changes.tested == [existing, shared, second]
+    assert changes.affected == {existing_test, A_TEST, other_test}
+
+    bugs.claim(changes)
+
+    assert changes.untested == [unrelated]
+    assert changes.tested == [existing, shared, second]
+    assert changes.affected == {existing_test, A_TEST, other_test}
+
+
 def test_vc_006_run_planted_maps_parameterized_failures_and_errors(monkeypatch):
     marked = {
         (A_TEST, "TestGuard.test_param"): {"c1", "c2"},
