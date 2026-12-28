@@ -37,11 +37,14 @@ jobs:
         GOOGLE_SHEETS_ID: ${{ secrets.GOOGLE_SHEETS_ID }}
       run: |
         if [ -n "$GOOGLE_CREDENTIALS" ] && [ -n "$GOOGLE_SHEETS_ID" ]; then
-          echo "GOOGLE_CREDENTIALS=$GOOGLE_CREDENTIALS" >> $GITHUB_ENV
-          echo "GOOGLE_SHEETS_ID=$GOOGLE_SHEETS_ID" >> $GITHUB_ENV
-          echo "GS_FLAG=--google-sheets" >> $GITHUB_ENV
+          # Service account JSON may span multiple lines.
+          credentials_file="$(mktemp "$RUNNER_TEMP/google-credentials.XXXXXX")"
+          printf '%s' "$GOOGLE_CREDENTIALS" > "$credentials_file"
+          printf 'GOOGLE_CREDENTIALS_FILE=%s\n' "$credentials_file" >> "$GITHUB_ENV"
+          printf 'GOOGLE_SHEETS_ID=%s\n' "$GOOGLE_SHEETS_ID" >> "$GITHUB_ENV"
+          printf 'GS_FLAG=--google-sheets\n' >> "$GITHUB_ENV"
         else
-          echo "GS_FLAG=" >> $GITHUB_ENV
+          printf 'GS_FLAG=\n' >> "$GITHUB_ENV"
           echo "Google Sheets credentials not configured — reporting disabled"
         fi
 
