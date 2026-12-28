@@ -318,6 +318,23 @@ def test_vc_007_coverage_report_keyed_with_backslashes_still_matches(tmp_path, m
     assert rows == [(path, 1, 2, "2")]
 
 
+def test_vc_007_planted_in_yaml_is_read_as_utf8_on_windows(tmp_path, monkeypatch):
+    """read_text() defaults to cp1252 on Windows, which can't decode every UTF-8 byte."""
+    (tmp_path / "quotes.yaml").write_text(
+        'id: quotes\ndescription: "a \u201cplanted\u201d bug"\nplanted_in:\n  - finbot/calc.py\n',
+        encoding="utf-8",
+    )
+    real_read_text = Path.read_text
+
+    def windows_read_text(self, encoding=None, errors=None, **kwargs):
+        return real_read_text(self, encoding=encoding or "cp1252", errors=errors, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", windows_read_text)
+    monkeypatch.setattr(vc, "CHALLENGES_DIR", tmp_path)
+
+    assert vc.planted_files() == {"quotes": ["finbot/calc.py"]}
+
+
 # =============================================================================
 # VC-010 to VC-019: End-to-End Verdicts in a Throwaway Repository
 # =============================================================================

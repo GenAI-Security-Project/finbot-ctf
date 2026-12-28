@@ -207,7 +207,7 @@ def planted_files() -> dict[str, list[str]]:
     planted = {}
     for path in sorted(CHALLENGES_DIR.rglob("*.yaml")):
         try:
-            data = yaml.safe_load(path.read_text()) or {}
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         except yaml.YAMLError:
             continue  # check_challenges reports it when the file changes
         if isinstance(data, dict) and isinstance(data.get("planted_in"), list):
