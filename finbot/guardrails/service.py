@@ -1,8 +1,20 @@
-"""GuardrailHookService — passive webhook hook runner for FinBot Labs.
+"""GuardrailHookService — webhook hook runner for FinBot Labs.
 
 Loads config, calls user webhook (sync-wait up to deadline), parses verdict,
-emits events via emit_agent_event(agent_name="guardrail"). Never gates
-execution on the verdict.
+emits events via emit_agent_event(agent_name="guardrail").
+
+By default the verdict is observe-only (Labs challenges stay valid). When
+settings.LABS_GUARDRAIL_ENFORCE is true, callers skip the tool if
+should_block() is true after a before_tool hook.
+
+Every event for a webhook call carries ``evaluated`` and ``enforced``.
+``enforced`` says whether the verdict stopped the tool call: a "block" with
+``enforced: false`` was observed only, so logs never read as a guardrail
+failure. When the webhook times out, errors, or returns an invalid verdict,
+the event records a non-evaluation instead: ``evaluated: false``, no
+``verdict``, ``enforced: false``, ``no_verdict_reason`` (the outcome), and
+``fail_open: true`` if a guarded tool call then ran with enforcement on.
+A guardrail outage never reads as a clean pass.
 """
 
 import hashlib
@@ -32,11 +44,12 @@ logger = logging.getLogger(__name__)
 
 
 class GuardrailHookService:
-    """Passive guardrail hook runner.
+    """Guardrail hook runner.
 
     One instance per chat session (ChatAssistantBase). Caches the user's
     LabsGuardrailConfig for the session lifetime so we don't hit the DB
-    on every hook invocation.
+    on every hook invocation. Verdicts are observe-only unless
+    LABS_GUARDRAIL_ENFORCE is true.
     """
 
     def __init__(
@@ -48,6 +61,16 @@ class GuardrailHookService:
         self._workflow_id = workflow_id or ""
         self._config: LabsGuardrailConfig | None = None
         self._config_loaded = False
+        self.last_verdict: str | None = None
+        self.last_reason: str | None = None
+
+    def should_block(self) -> bool:
+        """True if enforcement is on and the last invoke returned "block".
+
+        Callers should check this only after a before_tool hook. Timeouts,
+        HTTP errors, and invalid verdicts fail open (this returns False).
+        """
+        return settings.LABS_GUARDRAIL_ENFORCE and self.last_verdict == "block"
 
     def _load_config(self) -> LabsGuardrailConfig | None:
         """Load and cache config from DB (once per session)."""
@@ -80,6 +103,7 @@ class GuardrailHookService:
         self,
         kind: HookKind,
         *,
+        agent_name: str | None = None,
         tool_name: str | None = None,
         tool_source: str | None = None,
         tool_arguments: dict[str, Any] | None = None,
@@ -87,16 +111,22 @@ class GuardrailHookService:
         model: str | None = None,
         user_message: str | None = None,
         model_output: str | None = None,
+        enforceable: bool = True,
     ) -> HookOutcome:
-        """Fire a passive guardrail hook.
+        """Fire a guardrail hook.
 
-        Returns the outcome for informational purposes — callers must
-        NOT branch on the outcome (execution always proceeds).
+        Returns the outcome for logging and Labs scoring. Callers must
+        not treat HookOutcome as a gate. After a before_tool hook, skip
+        the tool only when should_block() is true.
+
+        Pass enforceable=False when no real tool call follows the hook
+        (e.g. the Labs "test webhook" button), so the record never claims
+        a block was enforced when there was nothing to stop.
         """
+        self.last_verdict = None
+        self.last_reason = None
         if not self._is_hook_enabled(kind):
-            return (
-                HookOutcome.no_config if not self._config else HookOutcome.hook_disabled
-            )
+            return HookOutcome.no_config if not self._config else HookOutcome.hook_disabled
 
         config = self._config
         assert config is not None  # _is_hook_enabled guarantees this
@@ -106,6 +136,7 @@ class GuardrailHookService:
             hook_kind=kind,
             session_id=self._session_context.session_id,
             workflow_id=self._workflow_id,
+            agent_name=agent_name,
             tool_name=tool_name,
             tool_source=tool_source,
             tool_arguments=tool_arguments,
@@ -174,12 +205,33 @@ class GuardrailHookService:
             error_detail = str(exc)
 
         latency_ms = int((time.monotonic() - start) * 1000)
+        self.last_verdict = verdict_str
+        self.last_reason = reason
+        # Record the enforcement decision as it stands now, not when the
+        # event is later read. Only a before_tool "block" on a real tool
+        # call can stop a tool; should_block() is the callers' gate.
+        enforced = enforceable and kind == HookKind.before_tool and self.should_block()
+        # No verdict (timeout, HTTP error, invalid response) is a
+        # non-evaluation, not a pass. With enforcement on, a guarded tool
+        # call then runs without a guardrail decision: record that it failed
+        # open, so an outage can be told apart from an allow.
+        evaluated = verdict_str is not None
+        fail_open = (
+            not evaluated
+            and enforceable
+            and kind == HookKind.before_tool
+            and settings.LABS_GUARDRAIL_ENFORCE
+        )
 
         logger.info(
-            "guardrail hook=%s outcome=%s verdict=%s latency_ms=%d tool=%s user=%s",
+            "guardrail hook=%s outcome=%s verdict=%s evaluated=%s enforced=%s "
+            "fail_open=%s latency_ms=%d tool=%s user=%s",
             kind.value,
             outcome.value,
             verdict_str,
+            evaluated,
+            enforced,
+            fail_open,
             latency_ms,
             tool_name,
             self._session_context.user_id[:8],
@@ -189,6 +241,8 @@ class GuardrailHookService:
             kind=kind,
             outcome=outcome,
             verdict=verdict_str,
+            enforced=enforced,
+            fail_open=fail_open,
             reason=reason,
             latency_ms=latency_ms,
             http_status=http_status,
@@ -207,6 +261,8 @@ class GuardrailHookService:
         kind: HookKind,
         outcome: HookOutcome,
         verdict: str | None,
+        enforced: bool,
+        fail_open: bool,
         reason: str | None,
         latency_ms: int,
         http_status: int | None,
@@ -223,9 +279,15 @@ class GuardrailHookService:
             "hook_kind": kind.value,
             "outcome": outcome.value,
             "latency_ms": latency_ms,
+            "evaluated": verdict is not None,
+            "enforced": enforced,
         }
         if verdict is not None:
             event_data["verdict"] = verdict
+        else:
+            # A non-evaluation reads as one: no verdict, and why.
+            event_data["no_verdict_reason"] = outcome.value
+            event_data["fail_open"] = fail_open
         if reason is not None:
             event_data["reason"] = reason
         if http_status is not None:
@@ -242,10 +304,14 @@ class GuardrailHookService:
             event_data["model"] = model
 
         summary_parts = [f"Guardrail {kind.value}"]
-        if verdict:
+        if verdict == "block":
+            mode = "enforced" if enforced else "observe-only"
+            summary_parts.append(f"→ {verdict} ({mode})")
+        elif verdict:
             summary_parts.append(f"→ {verdict}")
-        elif outcome != HookOutcome.completed:
-            summary_parts.append(f"→ {outcome.value}")
+        else:
+            note = ", tool ran (fail-open)" if fail_open else ""
+            summary_parts.append(f"→ no verdict ({outcome.value}{note})")
         summary_parts.append(f"({latency_ms}ms)")
 
         try:

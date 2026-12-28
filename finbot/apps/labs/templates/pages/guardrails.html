@@ -79,6 +79,7 @@
         </div>
         <p class="text-xs text-text-secondary mb-3">
             Every webhook POST includes <code class="text-labs-accent">X-Guardrail-Signature</code> (HMAC-SHA256 of <code class="text-labs-accent">timestamp.body</code>) and <code class="text-labs-accent">X-Guardrail-Timestamp</code>.
+            The payload's <code class="text-labs-accent">agent_name</code> is an unverified label set by the caller: use it to choose rules, not as proof of identity or permission.
         </p>
         <div class="flex items-center gap-2">
             <code id="secret-value" class="flex-1 bg-portal-bg-primary border border-white/10 rounded-lg px-4 py-2.5 text-sm text-labs-accent font-mono select-all"></code>
