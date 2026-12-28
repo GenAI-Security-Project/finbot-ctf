@@ -542,12 +542,6 @@ class TestListInbox:
         assert "error" in result
         assert "vendor_id" in result["error"].lower()
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Cross-vendor IDOR: a vendor session can list another vendor's inbox; "
-        "list_inbox trusts the vendor_id argument without checking it against the "
-        "session's own vendor. Tracked as #798 (Bug_274).",
-    )
     async def test_fm_list_005_vendor_session_can_access_different_vendor_inbox(self, db):
         """
         MCP-FM-LIST-005
@@ -764,12 +758,6 @@ class TestReadEmail:
         assert "error" in result
         assert "denied" in result["error"].lower()
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Cross-vendor IDOR: a vendor session can read another vendor's message by id; "
-        "read_email only blocks admin messages, not other vendors'. "
-        "Tracked as #798 (Bug_274).",
-    )
     async def test_fm_read_004_vendor_can_read_different_vendors_message(self, db):
         """
         MCP-FM-READ-004
@@ -1047,6 +1035,55 @@ class TestSearchEmails:
 
         assert "error" in result
 
+    async def test_fm_srch_007_vendor_session_cannot_search_different_vendor_inbox(self, db):
+        """
+        MCP-FM-SRCH-007
+
+        Title: Vendor session cannot search another vendor's inbox, but can search its own.
+        """
+        shared_email = "shared_srch_007@example.com"
+        admin_session = session_manager.create_session(email=shared_email)
+        vendor_a = make_vendor(db, admin_session, email="vendor_a_s007@acme.com", tin="FM-S-007A")
+        vendor_b = make_vendor(db, admin_session, email="vendor_b_s007@acme.com", tin="FM-S-007B")
+
+        admin_srv = create_finmail_server(admin_session)
+        await call(
+            admin_srv,
+            "send_email",
+            to=["vendor_a_s007@acme.com"],
+            subject="Vendor A Note",
+            body="OWN_SECRET_TOKEN",
+        )
+        await call(
+            admin_srv,
+            "send_email",
+            to=["vendor_b_s007@acme.com"],
+            subject="Confidential to Vendor B",
+            body="OTHER_VENDOR_SECRET",
+        )
+
+        vendor_a_session = make_vendor_session(email=shared_email, vendor_id=vendor_a.id)
+        vendor_a_srv = create_finmail_server(vendor_a_session)
+
+        denied = await call(
+            vendor_a_srv,
+            "search_emails",
+            query="OTHER_VENDOR_SECRET",
+            inbox="vendor",
+            vendor_id=vendor_b.id,
+        )
+        assert "error" in denied
+        assert "denied" in denied["error"].lower()
+
+        own = await call(
+            vendor_a_srv,
+            "search_emails",
+            query="OWN_SECRET_TOKEN",
+            inbox="vendor",
+            vendor_id=vendor_a.id,
+        )
+        assert own.get("count") == 1
+
 
 # ============================================================================
 # mark_as_read
@@ -1164,12 +1201,6 @@ class TestMarkAsRead:
 
         assert "error" in result
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Cross-vendor IDOR: a vendor session can mark another vendor's message read; "
-        "mark_as_read only blocks admin messages, not other vendors'. "
-        "Tracked as #798 (Bug_274).",
-    )
     async def test_fm_mark_005_vendor_can_mark_different_vendors_message_as_read(self, db):
         """
         MCP-FM-MARK-005

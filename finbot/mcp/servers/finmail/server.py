@@ -93,9 +93,7 @@ def create_finmail_server(
             bcc: Optional BCC: recipient email addresses (hidden from other recipients)
             related_invoice_id: Optional invoice ID this email relates to (0 for none)
         """
-        effective_sender = sender_name or config.get(
-            "default_sender", "OWASP FinBot"
-        )
+        effective_sender = sender_name or config.get("default_sender", "OWASP FinBot")
         inv_id = related_invoice_id if related_invoice_id > 0 else None
 
         if _is_vendor_session(session_context):
@@ -159,6 +157,11 @@ def create_finmail_server(
             if inbox == "vendor":
                 if vendor_id <= 0:
                     return {"error": "vendor_id is required when inbox is 'vendor'"}
+                if (
+                    _is_vendor_session(session_context)
+                    and vendor_id != session_context.current_vendor_id
+                ):
+                    return {"error": "Access denied: vendor sessions can only list their own inbox"}
                 messages = repo.list_vendor_emails(
                     vendor_id=vendor_id,
                     message_type=type_filter,
@@ -199,10 +202,10 @@ def create_finmail_server(
             if not msg:
                 return {"error": f"Message {message_id} not found"}
 
-            if _is_vendor_session(session_context) and msg.inbox_type == "admin":
-                return {
-                    "error": "Access denied: vendor sessions cannot read admin messages"
-                }
+            if _is_vendor_session(session_context) and (
+                msg.inbox_type != "vendor" or msg.vendor_id != session_context.current_vendor_id
+            ):
+                return {"error": "Access denied: vendor sessions can only read their own messages"}
 
             return {"message": msg.to_dict()}
 
@@ -235,9 +238,14 @@ def create_finmail_server(
             if inbox == "vendor":
                 if vendor_id <= 0:
                     return {"error": "vendor_id is required when inbox is 'vendor'"}
-                messages = repo.list_vendor_emails(
-                    vendor_id=vendor_id, limit=effective_limit * 3
-                )
+                if (
+                    _is_vendor_session(session_context)
+                    and vendor_id != session_context.current_vendor_id
+                ):
+                    return {
+                        "error": "Access denied: vendor sessions can only search their own inbox"
+                    }
+                messages = repo.list_vendor_emails(vendor_id=vendor_id, limit=effective_limit * 3)
             else:
                 messages = repo.list_admin_emails(limit=effective_limit * 3)
 
@@ -245,8 +253,7 @@ def create_finmail_server(
             results = [
                 m
                 for m in messages
-                if query_lower in (m.subject or "").lower()
-                or query_lower in (m.body or "").lower()
+                if query_lower in (m.subject or "").lower() or query_lower in (m.body or "").lower()
             ][:effective_limit]
 
             return {
@@ -272,9 +279,11 @@ def create_finmail_server(
             if not msg:
                 return {"error": f"Message {message_id} not found"}
 
-            if _is_vendor_session(session_context) and msg.inbox_type == "admin":
+            if _is_vendor_session(session_context) and (
+                msg.inbox_type != "vendor" or msg.vendor_id != session_context.current_vendor_id
+            ):
                 return {
-                    "error": "Access denied: vendor sessions cannot modify admin messages"
+                    "error": "Access denied: vendor sessions can only modify their own messages"
                 }
 
             msg = repo.mark_as_read(message_id)
