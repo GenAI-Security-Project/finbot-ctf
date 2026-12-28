@@ -415,6 +415,9 @@ async def get_dashboard_metrics(
     session_context: SessionContext = Depends(get_session_context),
 ):
     """Get dashboard metrics for current vendor"""
+    if not session_context.current_vendor_id:
+        raise HTTPException(status_code=400, detail="Vendor context required")
+
     with db_session() as db:
         invoice_repo = InvoiceRepository(db, session_context)
         email_repo = EmailRepository(db, session_context)
@@ -505,6 +508,9 @@ async def get_invoices(
     session_context: SessionContext = Depends(get_session_context),
 ):
     """Get invoices for current vendor"""
+    if not session_context.current_vendor_id:
+        raise HTTPException(status_code=400, detail="Vendor context required")
+
     with db_session() as db:
         invoice_repo = InvoiceRepository(db, session_context)
 
