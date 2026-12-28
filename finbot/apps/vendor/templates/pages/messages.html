@@ -315,8 +315,8 @@
 
 /* ===== Message list (left) ===== */
 .inbox-list {
-    width: 400px;
-    min-width: 340px;
+    width: clamp(280px, 40%, 400px);
+    min-width: 0;
     border-right: 1px solid rgba(0, 212, 255, 0.1);
     overflow-y: auto;
     flex-shrink: 0;
