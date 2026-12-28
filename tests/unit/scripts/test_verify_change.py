@@ -284,6 +284,32 @@ def test_vc_006_summary_flags_touched_challenges_for_review(tmp_path, monkeypatc
     assert "| `finbot/a.py` | c1 |" in summary.read_text()
 
 
+
+def test_vc_006_combines_class_and_method_challenge_marks():
+    source = '''
+@pytest.mark.planted_bug("class-challenge")
+class TestGuard:
+    @pytest.mark.planted_bug("method-challenge", "class-challenge")
+    async def test_both(self):
+        pass
+
+    def test_inherited(self):
+        pass
+'''
+    assert vc.planted_tests({A_TEST: source}) == {
+        (A_TEST, "TestGuard.test_both"): {"class-challenge", "method-challenge"},
+        (A_TEST, "TestGuard.test_inherited"): {"class-challenge"},
+    }
+
+
+def test_vc_006_discovery_continues_after_invalid_python():
+    broken = REPO_ROOT / "tests/unit/test_broken.py"
+    source = '@pytest.mark.planted_bug("c1")\ndef test_guard():\n    pass\n'
+    assert vc.planted_tests(
+        {broken: '@pytest.mark.planted_bug("c2")\ndef', A_TEST: source}
+    ) == {(A_TEST, "test_guard"): {"c1"}}
+
+
 # =============================================================================
 # VC-007: Windows Path Separators
 # =============================================================================
