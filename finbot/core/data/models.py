@@ -946,8 +946,8 @@ class LabsGuardrailConfig(Base):
     __tablename__ = "labs_guardrail_configs"
 
     id = Column[int](Integer, primary_key=True, autoincrement=True)
-    namespace = Column[str](String(64), nullable=False, index=True)
-    user_id = Column[str](String(32), nullable=False, index=True)
+    namespace = Column[str](String(64), nullable=False)
+    user_id = Column[str](String(32), nullable=False)
 
     webhook_url = Column[str](String(2048), nullable=False)
     signing_secret = Column[str](String(128), nullable=False)
