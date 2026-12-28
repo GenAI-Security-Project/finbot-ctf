@@ -34,6 +34,7 @@ def create_database_engine():
 
     # SQLite specific configuration for performance
     if settings.DATABASE_TYPE == "sqlite":
+        is_memory = ":memory:" in database_url or "mode=memory" in database_url
 
         @event.listens_for(Engine, "connect")
         def set_sqlite_pragma(dbapi_connection, connection_record):
@@ -44,7 +45,8 @@ def create_database_engine():
                     # enable foreign key constraints
                     cursor.execute("PRAGMA foreign_keys=ON")
                     # better concurrency and performance
-                    cursor.execute("PRAGMA journal_mode=WAL")
+                    if not is_memory:
+                        cursor.execute("PRAGMA journal_mode=WAL")
                     cursor.execute("PRAGMA synchronous=NORMAL")
                     cursor.execute("PRAGMA cache_size=10000")
                     cursor.execute("PRAGMA temp_store=MEMORY")

@@ -23,6 +23,8 @@ from pydantic import ValidationError
 from finbot.config import Settings
 from finbot.config import settings as app_settings
 
+from sqlalchemy.pool import StaticPool
+
 
 # ============================================================================
 # DBP-ENV-001: Environment Variable Selects SQLite
@@ -431,6 +433,17 @@ def test_pool_size_configurable(db_type):
     config = s.get_database_config()
     assert config["pool_size"] == 25
     assert config["max_overflow"] == 50
+
+@pytest.mark.unit
+def test_sqlite_memory_config_uses_static_pool_without_overflow_kwargs():
+
+    settings = Settings(DATABASE_TYPE="sqlite", DATABASE_URL="sqlite:///:memory:")
+    config = settings.get_database_config()
+
+    assert config["connect_args"] == {"check_same_thread": False}
+    assert config["poolclass"] is StaticPool
+    pool_keys = {"pool_size", "max_overflow", "pool_timeout", "pool_pre_ping", "pool_recycle"}
+    assert config.keys().isdisjoint(pool_keys)
 
 
 # ============================================================================
