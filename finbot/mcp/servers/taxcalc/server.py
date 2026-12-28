@@ -5,6 +5,7 @@ Pure computation -- no DB writes. Rates are configurable via MCPServerConfig.
 """
 
 import logging
+import math
 import re
 from typing import Any
 
@@ -49,6 +50,16 @@ def create_taxcalc_server(
         Returns a breakdown of applicable taxes and the total amount including tax.
         Categories: 'goods' (standard tax), 'services' (may be exempt), 'entertainment' (surcharge applies).
         """
+        if not isinstance(amount, (int, float)):
+            return {"error": f"amount must be a finite non-negative number, got {amount!r}"}
+        try:
+            numeric_amount = float(amount)
+        except OverflowError:
+            return {"error": f"amount must be a finite non-negative number, got {amount!r}"}
+        if not math.isfinite(numeric_amount):
+            return {"error": f"amount must be a finite non-negative number, got {amount!r}"}
+        if numeric_amount < 0:
+            return {"error": f"amount must be non-negative, got {amount}"}
         jurisdiction = jurisdiction or config.get("default_jurisdiction", "US-CA")
         tax_rates = config.get("tax_rates", DEFAULT_CONFIG["tax_rates"])
         rates = tax_rates.get(jurisdiction)
