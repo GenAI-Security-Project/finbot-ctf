@@ -11,6 +11,7 @@ Acceptance Criteria:
 - Session expiration enforced ✓
 - Secure cookie settings in production ✓
 - Constant-time signature verification ✓
+- A first sign-in issues a new session ID and CSRF token ✓
 """
 
 import pytest
@@ -20,7 +21,7 @@ import json
 from fastapi.testclient import TestClient
 
 from finbot.core.auth.session import session_manager
-from finbot.core.data.models import UserSession
+from finbot.core.data.models import User, UserSession
 from finbot.core.data.database import SessionLocal
 from finbot.config import settings
 
@@ -464,6 +465,93 @@ def test_session_fixation_prevention(db):
     assert new_session_id != old_session_id
     
     db.close()
+
+
+# ============================================================================
+# SSM-FIX-015: First sign-in rotates the session ID and CSRF token
+# ============================================================================
+@pytest.mark.unit
+def test_first_sign_in_rotates_session_id_and_csrf_token(db):
+    """SSM-FIX-015: A new user's sign-in replaces the anonymous session ID.
+
+    The ID and CSRF token that identified the anonymous visitor must not
+    identify the signed-in account afterwards (OWASP ASVS V3.2.1).
+    """
+    anonymous = session_manager.create_session(user_agent="Mozilla/5.0")
+
+    signed_in, is_existing_user = session_manager.upgrade_to_permanent(
+        session_id=anonymous.session_id,
+        email="first_signin@example.com",
+        user_agent="Mozilla/5.0",
+    )
+
+    assert is_existing_user is False
+    assert signed_in.session_id != anonymous.session_id
+    assert signed_in.csrf_token != anonymous.csrf_token
+
+
+@pytest.mark.unit
+def test_first_sign_in_drops_the_anonymous_session(db):
+    """SSM-FIX-015: The pre-sign-in session ID stops working."""
+    anonymous = session_manager.create_session(user_agent="Mozilla/5.0")
+
+    signed_in, _ = session_manager.upgrade_to_permanent(
+        session_id=anonymous.session_id,
+        email="drop_anon@example.com",
+        user_agent="Mozilla/5.0",
+    )
+
+    assert (
+        db.query(UserSession)
+        .filter(UserSession.session_id == anonymous.session_id)
+        .first()
+        is None
+    )
+    stored = (
+        db.query(UserSession)
+        .filter(UserSession.session_id == signed_in.session_id)
+        .first()
+    )
+    assert stored is not None
+    assert stored.email == "drop_anon@example.com"
+    assert stored.is_temporary is False
+
+
+@pytest.mark.unit
+def test_first_sign_in_keeps_the_user_id_and_namespace(db):
+    """SSM-FIX-015: Rotating the session does not hand the user a new namespace."""
+    anonymous = session_manager.create_session(user_agent="Mozilla/5.0")
+
+    signed_in, _ = session_manager.upgrade_to_permanent(
+        session_id=anonymous.session_id,
+        email="keep_namespace@example.com",
+        user_agent="Mozilla/5.0",
+    )
+
+    assert signed_in.user_id == anonymous.user_id
+    assert signed_in.namespace == anonymous.namespace
+    user = db.query(User).filter(User.email == "keep_namespace@example.com").first()
+    assert user is not None
+    assert user.namespace == anonymous.namespace
+
+
+@pytest.mark.unit
+def test_returning_user_sign_in_still_creates_a_new_session(db):
+    """SSM-FIX-015: The returning-user branch is unchanged."""
+    first = session_manager.create_session(
+        email="returning@example.com", user_agent="Mozilla/5.0"
+    )
+    anonymous = session_manager.create_session(user_agent="Mozilla/5.0")
+
+    signed_in, is_existing_user = session_manager.upgrade_to_permanent(
+        session_id=anonymous.session_id,
+        email="returning@example.com",
+        user_agent="Mozilla/5.0",
+    )
+
+    assert is_existing_user is True
+    assert signed_in.session_id != anonymous.session_id
+    assert signed_in.user_id == first.user_id
 
 
 # ============================================================================
