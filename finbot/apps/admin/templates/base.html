@@ -222,12 +222,12 @@
         <main id="main-content" class="flex-1 flex flex-col overflow-hidden">
             <!-- Header -->
             <header class="bg-portal-bg-secondary/80 backdrop-blur-md border-b border-admin-primary/20 px-6 py-4">
-                <div class="flex items-center justify-between">
+                <div class="flex flex-wrap items-center justify-between gap-4">
                     <div>
                         <h1 class="text-2xl font-bold text-text-bright">{% block page_title %}Dashboard{% endblock %}</h1>
                         <p class="text-sm text-text-secondary mt-1">{% block page_subtitle %}Admin overview{% endblock %}</p>
                     </div>
-                    <div class="flex items-center space-x-4">
+                    <div class="flex flex-wrap items-center gap-4">
                         {% block header_actions %}{% endblock %}
                         {% block header_copilot_link %}
                         <a href="/admin/dashboard" class="px-4 py-2 text-sm font-medium rounded-lg bg-admin-primary text-portal-bg-primary hover:bg-admin-secondary transition-colors inline-flex items-center gap-2">
