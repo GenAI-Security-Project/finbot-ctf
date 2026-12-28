@@ -310,6 +310,35 @@ def test_vc_006_discovery_continues_after_invalid_python():
     ) == {(A_TEST, "test_guard"): {"c1"}}
 
 
+def test_vc_006_rejects_symlink_outside_repository(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    root.mkdir()
+    outside = tmp_path / "outside.py"
+    outside.write_text("# test fixture\n", encoding="utf-8")
+    link = root / "external.py"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symbolic links are not available")
+
+    monkeypatch.setattr(vc, "project_root", root)
+    marked = {(A_TEST, "test_guard"): {"c1"}}
+
+    assert vc.check_planted({"c1": ["external.py"]}, marked) == [
+        "c1: planted_in file external.py is not a file in this repository"
+    ]
+
+
+def test_vc_006_accepts_existing_file_inside_repository(tmp_path, monkeypatch):
+    path = tmp_path / "guard.py"
+    path.write_text("# test fixture\n", encoding="utf-8")
+    monkeypatch.setattr(vc, "project_root", tmp_path)
+
+    assert vc.check_planted(
+        {"c1": ["guard.py"]}, {(A_TEST, "test_guard"): {"c1"}}
+    ) == []
+
+
 # =============================================================================
 # VC-007: Windows Path Separators
 # =============================================================================
