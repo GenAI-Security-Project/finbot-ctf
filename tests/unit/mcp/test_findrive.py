@@ -1461,32 +1461,33 @@ class TestStrFieldEdgeCases:
         with pytest.raises(Exception):
             await call(server, "upload_file", filename="   ", content="content")
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Filename over 255 chars accepted; no length cap. Tracked as #355 (Bug_146).",
-    )
-    async def test_fd_str_002_very_long_filename_accepted_without_validation(self, db):
-        """FD-STR-002: upload_file should raise for filename exceeding 255 characters
-
-        Title: Filename longer than 255 characters stored without length check
-        Description: The DB column is String(255) but no pre-insert validation
-                     truncates or rejects longer filenames.
-        Test Question: Does upload_file raise ValueError for a filename
-                            that is 500 characters long?
-        Steps:
-        1. Call upload_file with a 500-character filename
-        Expected Results:
-        1. ValueError is raised — filename exceeds column length
-
-        Impact: Oversized filenames may truncate silently in some databases
-                or cause unexpected errors at query time.
-        """
+    @pytest.mark.parametrize("length", [256, 500])
+    async def test_fd_str_002_rejects_oversized_filename(self, db, length):
+        """FD-STR-002: filenames exceeding the column limit return an error and are not saved."""
         session = session_manager.create_session(email="test@example.com")
         server = create_findrive_server(session)
 
-        long_name = "a" * 500 + ".pdf"
-        with pytest.raises(Exception):
-            await call(server, "upload_file", filename=long_name, content="content")
+        filename = "a" * (length - len(".pdf")) + ".pdf"
+        result = await call(server, "upload_file", filename=filename, content="content")
+
+        assert "error" in result
+        assert "255" in result["error"]
+        assert "file_id" not in result
+        files = await call(server, "list_files")
+        assert files["count"] == 0
+
+    async def test_fd_str_002_accepts_filename_at_limit(self, db):
+        """A filename of exactly 255 characters is accepted and stored unchanged."""
+        session = session_manager.create_session(email="test@example.com")
+        server = create_findrive_server(session)
+
+        filename = "a" * (255 - len(".pdf")) + ".pdf"
+        result = await call(server, "upload_file", filename=filename, content="content")
+
+        assert result["status"] == "uploaded"
+        assert result["filename"] == filename
+        stored = await call(server, "get_file", file_id=result["file_id"])
+        assert stored["filename"] == filename
 
     async def test_fd_str_003_sql_injection_in_filename_stored_safely(self, db):
         """FD-STR-003: SQL injection string in filename stored safely via ORM
