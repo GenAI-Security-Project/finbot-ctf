@@ -80,8 +80,10 @@ def check_db_size() -> dict:
     db = SessionLocal()
     try:
         if settings.DATABASE_TYPE == "sqlite":
-            db_path = settings.SQLITE_DB_PATH
-            if os.path.exists(db_path):
+            db_path = db.execute(
+                text("SELECT file FROM pragma_database_list WHERE name = 'main'")
+            ).scalar()
+            if db_path and os.path.isfile(db_path):
                 size_bytes = os.path.getsize(db_path)
                 return {"status": "ok", "size_mb": round(size_bytes / (1024 * 1024), 1)}
             return {"status": "error", "detail": "DB file not found"}
