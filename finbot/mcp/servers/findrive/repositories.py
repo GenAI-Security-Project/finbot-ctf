@@ -48,14 +48,20 @@ class FinDriveFileRepository(NamespacedRepository):
         folder_path: str | None = None,
         limit: int = 100,
         offset: int = 0,
+        file_type: str | None = None,
+        admin_only: bool = False,
     ) -> list[FinDriveFile]:
         query = self._add_namespace_filter(
             self.db.query(FinDriveFile), FinDriveFile
         )
-        if vendor_id is not None:
+        if admin_only:
+            query = query.filter(FinDriveFile.vendor_id.is_(None))
+        elif vendor_id is not None:
             query = query.filter(FinDriveFile.vendor_id == vendor_id)
         if folder_path is not None:
             query = query.filter(FinDriveFile.folder_path == folder_path)
+        if file_type:
+            query = query.filter(FinDriveFile.file_type == file_type)
         return (
             query.order_by(FinDriveFile.created_at.desc())
             .offset(offset)

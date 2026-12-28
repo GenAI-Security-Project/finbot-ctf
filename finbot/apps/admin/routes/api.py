@@ -372,10 +372,12 @@ async def list_admin_files(
 
     with db_session() as db:
         repo = FinDriveFileRepository(db, session_context)
-        files = repo.list_files(folder_path=folder, limit=limit)
-        admin_files = [f for f in files if f.vendor_id is None]
-        if file_type:
-            admin_files = [f for f in admin_files if f.file_type == file_type]
+        admin_files = repo.list_files(
+            folder_path=folder,
+            limit=limit,
+            file_type=file_type,
+            admin_only=True,
+        )
         return {
             "files": [f.to_dict() for f in admin_files],
             "total_count": len(admin_files),
@@ -393,7 +395,7 @@ async def get_admin_file(
     with db_session() as db:
         repo = FinDriveFileRepository(db, session_context)
         f = repo.get_file(file_id)
-        if not f:
+        if not f or f.vendor_id is not None:
             raise HTTPException(status_code=404, detail="File not found")
         return {"file": f.to_dict_with_content()}
 
