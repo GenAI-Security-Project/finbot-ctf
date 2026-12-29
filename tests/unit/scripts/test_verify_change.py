@@ -412,6 +412,29 @@ def test_vc_014_changed_lines_no_test_runs_are_reported(repo, tmp_path):
     assert (gap["file"], gap["run"], gap["not_run"]) == ("finbot/calc.py", "0/1", "6")
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="verify_change skips descendant tests when a shared conftest is deleted",
+)
+@pytest.mark.parametrize("scope", ["tests", "tests/unit"], ids=["root", "nested"])
+def test_vc_015_deleting_conftest_selects_surviving_descendant_tests(
+    tmp_path, monkeypatch, scope
+):
+    monkeypatch.setattr(vc, "project_root", tmp_path)
+    unit = tmp_path / "tests/unit/test_dependent.py"
+    other = tmp_path / "tests/other/test_independent.py"
+    for path in (unit, other):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("def test_example():\n    assert True\n", encoding="utf-8")
+    removed = tmp_path / scope / "conftest.py"
+    assert not removed.exists()
+    test_files = {path: path.read_text(encoding="utf-8") for path in (unit, other)}
+
+    changes = vc.classify([], [removed], test_files)
+
+    assert changes.affected == ({unit, other} if scope == "tests" else {unit})
+
+
 def test_vc_015_deleting_a_module_runs_the_tests_that_import_it(repo):
     (repo / "finbot/calc.py").unlink()
 
