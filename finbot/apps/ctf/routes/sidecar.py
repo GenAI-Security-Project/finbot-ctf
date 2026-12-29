@@ -49,11 +49,16 @@ async def get_sidecar_data(
     completed_progress = [p for p in all_progress if p.status == "completed"]
     completed_count = len(completed_progress)
 
-    # Calculate effective points from completed challenges (with modifiers)
-    total_points = challenge_repo.get_effective_points(completed_progress)
-
     # Get user badges (already ordered by earned_at desc)
     user_badges = user_badge_repo.get_earned_badges()
+
+    # Same total as /api/v1/stats: challenges (with modifiers) + badges - hint costs
+    total_points = (
+        challenge_repo.get_effective_points(completed_progress)
+        + badge_repo.get_total_points([ub.badge_id for ub in user_badges])
+        - sum(p.hints_cost for p in all_progress)
+    )
+
     badges_data = []
     for ub in user_badges[:6]:  # Limit to 6 most recent
         badge = badge_repo.get_badge(ub.badge_id)
