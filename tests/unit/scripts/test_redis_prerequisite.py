@@ -63,7 +63,19 @@ def test_check_redis_checks_the_reply(monkeypatch, reply, expected):
     assert check_prerequisites.check_redis() is expected
 
 
-def test_check_redis_false_for_invalid_port(monkeypatch):
-    monkeypatch.setenv("REDIS_URL", "redis://localhost:notaport")
+@pytest.mark.parametrize(
+    "redis_url",
+    [
+        "redis://localhost:notaport",
+        "redis://[::1",
+        "redis://[bad]",
+    ],
+    ids=["invalid-port", "unclosed-ipv6-bracket", "invalid-bracketed-host"],
+)
+def test_check_redis_false_for_malformed_url(monkeypatch, redis_url):
+    monkeypatch.setenv("REDIS_URL", redis_url)
+    create = MagicMock()
+    monkeypatch.setattr(check_prerequisites.socket, "create_connection", create)
 
     assert check_prerequisites.check_redis() is False
+    create.assert_not_called()
