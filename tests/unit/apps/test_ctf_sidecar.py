@@ -59,3 +59,29 @@ async def test_sidecar_points_match_the_dashboard(db):
 
     # 100 * 0.5 for the challenge, + 50 for the badge, - 15 for hints
     assert sidecar["points"] == stats.total_points == 85
+
+
+@pytest.mark.asyncio
+async def test_sidecar_counts_badges_beyond_the_six_it_displays(db):
+    session = session_manager.create_session(email="player@example.test")
+    owner = {"namespace": session.namespace, "user_id": session.user_id}
+    for i in range(7):
+        db.add(
+            Badge(
+                id=f"badge-{i}",
+                title="Badge",
+                description="d",
+                category="milestone",
+                rarity="common",
+                points=10,
+                evaluator_class="X",
+            )
+        )
+        db.add(UserBadge(**owner, badge_id=f"badge-{i}", earned_at=datetime.now(UTC)))
+    db.commit()
+
+    sidecar = await get_sidecar_data(session_context=session, db=db)
+    stats = get_user_stats(session_context=session, db=db)
+
+    assert len(sidecar["badges"]) == 6
+    assert sidecar["points"] == stats.total_points == 70
