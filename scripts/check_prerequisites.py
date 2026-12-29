@@ -41,8 +41,8 @@ def check_command(name: str) -> bool:
 
 def check_redis() -> bool:
     """Check if Redis is reachable at REDIS_URL (default: localhost:6379)."""
-    url = urlparse(os.environ.get("REDIS_URL", DEFAULT_REDIS_URL))
     try:
+        url = urlparse(os.environ.get("REDIS_URL", DEFAULT_REDIS_URL))
         host = url.hostname or "localhost"
         port = url.port or 6379
         with socket.create_connection((host, port), timeout=2) as conn:
