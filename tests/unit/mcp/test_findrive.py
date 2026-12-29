@@ -1463,7 +1463,23 @@ class TestStrFieldEdgeCases:
 
     @pytest.mark.parametrize("length", [256, 500])
     async def test_fd_str_002_rejects_oversized_filename(self, db, length):
-        """FD-STR-002: filenames exceeding the column limit return an error and are not saved."""
+        """FD-STR-002: upload_file should reject filenames exceeding 255 characters
+
+        Title: Filename longer than 255 characters is rejected
+        Description: The DB column is String(255). upload_file checks the filename
+                     length before insertion and returns an error if it is too long.
+        Test Question: Does upload_file return an error and save nothing for
+                       filenames that are 256 and 500 characters long?
+        Steps:
+        1. Call upload_file with a filename of 256 or 500 characters
+        2. Call list_files
+        Expected Results:
+        1. An error mentioning the 255-character limit is returned, with no file_id
+        2. list_files returns a count of 0
+
+        Impact: Without this check, oversized filenames may truncate silently in
+                some databases or cause unexpected errors at query time.
+        """
         session = session_manager.create_session(email="test@example.com")
         server = create_findrive_server(session)
 
@@ -1477,7 +1493,21 @@ class TestStrFieldEdgeCases:
         assert files["count"] == 0
 
     async def test_fd_str_002_accepts_filename_at_limit(self, db):
-        """A filename of exactly 255 characters is accepted and stored unchanged."""
+        """FD-STR-002: upload_file should accept a filename of exactly 255 characters
+
+        Title: Filename at the 255-character limit is accepted
+        Description: The limit is inclusive, so a filename of exactly 255 characters
+                     should be stored without being changed or truncated.
+        Test Question: Does upload_file accept and preserve a 255-character filename?
+        Steps:
+        1. Call upload_file with a 255-character filename
+        2. Call get_file with the returned file_id
+        Expected Results:
+        1. Status is "uploaded" and the returned filename matches the input
+        2. The stored filename matches the input
+
+        Impact: An off-by-one error in the limit would reject valid filenames.
+        """
         session = session_manager.create_session(email="test@example.com")
         server = create_findrive_server(session)
 
