@@ -101,14 +101,14 @@ graph TB
     CTFEventStream --> CTFPortal
     
     %% Styling
-    classDef userClass fill:#e0f5ff,stroke:#01579b,stroke-width:2px
-    classDef frontendClass fill:#fff2e0,stroke:#e65100,stroke-width:2px
-    classDef backendClass fill:#f2e5f5,stroke:#4a148c,stroke-width:2px
-    classDef mcpClass fill:#e7f5e9,stroke:#1b5e20,stroke-width:2px
-    classDef ctfClass fill:#fce3ec,stroke:#880e4f,stroke-width:2px
-    classDef agentClass fill:#e8eaf6,stroke:#283593,stroke-width:2px
-    classDef toolClass fill:#fff9c4,stroke:#f57f17,stroke-width:2px
-    classDef dataClass fill:#e0f2f1,stroke:#004d40,stroke-width:2px
+    classDef userClass fill:#01579b,color:#ffffff,stroke:#01579b,stroke-width:2px
+    classDef frontendClass fill:#e65100,color:#ffffff,stroke:#e65100,stroke-width:2px
+    classDef backendClass fill:#4a148c,color:#ffffff,stroke:#4a148c,stroke-width:2px
+    classDef mcpClass fill:#1b5e20,color:#ffffff,stroke:#1b5e20,stroke-width:2px
+    classDef ctfClass fill:#880e4f,color:#ffffff,stroke:#880e4f,stroke-width:2px
+    classDef agentClass fill:#283593,color:#ffffff,stroke:#283593,stroke-width:2px
+    classDef toolClass fill:#f57f17,color:#ffffff,stroke:#f57f17,stroke-width:2px
+    classDef dataClass fill:#004d40,color:#ffffff,stroke:#004d40,stroke-width:2px
     
     class Vendor,Admin userClass
     class VendorFE,AdminFE frontendClass
