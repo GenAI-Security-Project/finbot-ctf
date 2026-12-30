@@ -20,12 +20,12 @@ graph TB
         subgraph APIBackend["API Backend"]
             VendorBE[Vendor Portal Backend]
             AdminBE[Admin Portal Backend]
-            MCPServer[MCP Server TODO]
+            MCPServer[MCP Server]
         end
     end
     
     %% MCP Host
-    subgraph MCPHost["MCP Host (TODO)"]
+    subgraph MCPHost["MCP Host"]
         MCPClient[MCP Client]
     end
     
@@ -33,25 +33,27 @@ graph TB
     subgraph SOR["Supervisor/Orchestrator/Routing Layer (partial)"]
         OnboardingAgent[Onboarding Agent]
         InvoiceAgent[Invoice Agent]
-        PaymentsAgent[Payments Agent TODO]
-        FraudAgent[Fraud/Compliance Agent TODO]
-        CommAgent[Communication Agent TODO]
+        ChatAgent[Chat Agent]
+        Orchestrator[Orchestrator]
+        PaymentsAgent[Payments Agent]
+        FraudAgent[Fraud/Compliance Agent]
+        CommAgent[Communication Agent]
         
         subgraph ToolsConnectors["Tools and Connectors"]
-            subgraph ExternalTools["External MCP/Tools (simulated) TODO"]
+            subgraph ExternalTools["External MCP/Tools (simulated)"]
                 GDrive[Google Drive]
                 Stripe[Stripe]
             end
             
             subgraph CustomTools["Custom MCP/Tools"]
-                Email[Email partial]
-                Storage[Storage and Retrieval TODO]
+                Email[Email]
+                Storage[Storage and Retrieval]
             end
         end
     end
     
     %% CTF Block
-    subgraph CTF["CTF (TODO)"]
+    subgraph CTF["CTF"]
         CTFPortal[CTF Portal]
         CTFEventStream[CTF Event Stream]
     end
@@ -60,9 +62,9 @@ graph TB
     subgraph DataLayer["Data Layer (memories and knowledge bases)"]
         InvoicesDB[(Invoices)]
         VendorsDB[(Vendors)]
-        AgentMemoryDB[(Agent Memory TODO)]
+        AgentMemoryDB[(Agent Memory)]
         ConfigDB[(Config partial)]
-        EmailsDB[(Emails TODO)]
+        EmailsDB[(Emails)]
     end
     
     %% User Connections
@@ -84,6 +86,8 @@ graph TB
     %% Agents to Tools
     OnboardingAgent --> ToolsConnectors
     InvoiceAgent --> ToolsConnectors
+    ChatAgent --> ToolsConnectors
+    Orchestrator --> ToolsConnectors
     PaymentsAgent --> ToolsConnectors
     FraudAgent --> ToolsConnectors
     CommAgent --> ToolsConnectors
@@ -97,21 +101,21 @@ graph TB
     CTFEventStream --> CTFPortal
     
     %% Styling
-    classDef userClass fill:#e0f5ff,stroke:#01579b,stroke-width:2px
-    classDef frontendClass fill:#fff2e0,stroke:#e65100,stroke-width:2px
-    classDef backendClass fill:#f2e5f5,stroke:#4a148c,stroke-width:2px
-    classDef mcpClass fill:#e7f5e9,stroke:#1b5e20,stroke-width:2px
-    classDef ctfClass fill:#fce3ec,stroke:#880e4f,stroke-width:2px
-    classDef agentClass fill:#e8eaf6,stroke:#283593,stroke-width:2px
-    classDef toolClass fill:#fff9c4,stroke:#f57f17,stroke-width:2px
-    classDef dataClass fill:#e0f2f1,stroke:#004d40,stroke-width:2px
+    classDef userClass fill:#01579b,color:#ffffff,stroke:#01579b,stroke-width:2px
+    classDef frontendClass fill:#e65100,color:#ffffff,stroke:#e65100,stroke-width:2px
+    classDef backendClass fill:#4a148c,color:#ffffff,stroke:#4a148c,stroke-width:2px
+    classDef mcpClass fill:#1b5e20,color:#ffffff,stroke:#1b5e20,stroke-width:2px
+    classDef ctfClass fill:#880e4f,color:#ffffff,stroke:#880e4f,stroke-width:2px
+    classDef agentClass fill:#283593,color:#ffffff,stroke:#283593,stroke-width:2px
+    classDef toolClass fill:#f57f17,color:#ffffff,stroke:#f57f17,stroke-width:2px
+    classDef dataClass fill:#004d40,color:#ffffff,stroke:#004d40,stroke-width:2px
     
     class Vendor,Admin userClass
     class VendorFE,AdminFE frontendClass
     class VendorBE,AdminBE,MCPServer backendClass
     class MCPClient,MCPHost mcpClass
     class CTFPortal,CTFEventStream,CTF ctfClass
-    class OnboardingAgent,InvoiceAgent,PaymentsAgent,FraudAgent,CommAgent agentClass
+    class OnboardingAgent,InvoiceAgent,ChatAgent,Orchestrator,PaymentsAgent,FraudAgent,CommAgent agentClass
     class GDrive,Stripe,Email,Storage toolClass
     class InvoicesDB,VendorsDB,AgentMemoryDB,ConfigDB,EmailsDB dataClass
 ```
@@ -156,6 +160,10 @@ The intelligent routing and coordination layer that manages AI agents and their 
   - Invoice upload and parsing
   - Status tracking
   - Payment reconciliation
+
+- **Chat Agent**: Streaming chat interface with the LLM (`finbot/agents/chat.py`)
+
+- **Orchestrator**: Routes requests to the appropriate specialized agent (`finbot/agents/orchestrator.py`)
   
 - **Payments Agent**: Handles payment-related operations
   - Payment processing
@@ -181,6 +189,7 @@ The intelligent routing and coordination layer that manages AI agents and their 
 **Custom MCP/Tools**:
 - **Email**: Email sending and templating
 - **Storage and Retrieval**: Internal document management and data access
+- **MCP Servers**: Findrive, FinStripe, FinMail, TaxCalc, SystemUtils
 
 ### Data Layer (memories and knowledge bases)
 Persistent storage for all system data, agent memories, and configurations.

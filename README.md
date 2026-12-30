@@ -135,30 +135,35 @@ Platform runs at [http://localhost:8000](http://localhost:8000)
 
 ## Configuration
 
-Key environment variables (see `[.env.example](.env.example)` for the full template):
-
+Key environment variables (see `[.env.example](.env.example)` for the full template). The authoritative source is `finbot/config.py`:
 
 | Variable         | Default                  | Description                        |
 | ---------------- | ------------------------ | ---------------------------------- |
 | `DATABASE_TYPE`  | `sqlite`                 | `sqlite` or `postgresql`           |
 | `OPENAI_API_KEY` | -                        | Required for AI agent challenges   |
 | `LLM_PROVIDER`   | `openai`                 | `openai` or `ollama`               |
+| `LLM_DEFAULT_MODEL` | `gpt-5-nano`           | Default model used by the LLM client |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Base URL for Ollama                |
 | `REDIS_URL`      | `redis://localhost:6379` | Event bus for CTF processing       |
 | `SECRET_KEY`     | dev default              | **Change in production**           |
 | `EMAIL_PROVIDER` | `console`                | `console` (dev) or `resend` (prod) |
+| `CC_ENABLED`     | `false`                  | Enable the Command Center          |
 | `DEBUG`          | `true`                   | Enables hot reload                 |
+
+Additional tuning variables (sessions, CSRF, cookies, namespace isolation, Redis stream limits, agent iterations) are documented in `finbot/config.py`.
 
 
 ## Project Structure
 
 ```
 finbot/
-  apps/          Platform apps (FinBot, Vendor, Admin, CTF, Command Center)
+  apps/          Platform apps (FinBot, Vendor, Admin, CTF, Command Center, Dark Lab)
   agents/        AI agents (chat, orchestrator, specialized)
-  core/          Auth, data layer, email, messaging, websocket
+  core/          Auth, data layer, email, messaging, websocket, guardrails
   ctf/           Challenge definitions, detectors, evaluators, event processor
-  mcp/           MCP servers (Findrive, FinStripe, FinMail, TaxCalc)
+  mcp/           MCP servers (Findrive, FinStripe, FinMail, TaxCalc, SystemUtils) + factory/provider
   tools/         Agent tool implementations
+  guardrails/    Guardrail service and schemas
 scripts/         Bootstrap, DB management, prerequisites, dev utilities
 migrations/      Alembic database migrations
 tests/           Unit, integration, and e2e tests
