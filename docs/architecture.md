@@ -20,38 +20,40 @@ graph TB
         subgraph APIBackend["API Backend"]
             VendorBE[Vendor Portal Backend]
             AdminBE[Admin Portal Backend]
-            MCPServer[MCP Server TODO]
+            MCPServer[MCP Server]
         end
     end
     
     %% MCP Host
-    subgraph MCPHost["MCP Host (TODO)"]
+    subgraph MCPHost["MCP Host"]
         MCPClient[MCP Client]
     end
     
     %% Supervisor/Orchestrator/Routing Layer
-    subgraph SOR["Supervisor/Orchestrator/Routing Layer (partial)"]
+    subgraph SOR["Supervisor/Orchestrator/Routing Layer"]
         OnboardingAgent[Onboarding Agent]
         InvoiceAgent[Invoice Agent]
-        PaymentsAgent[Payments Agent TODO]
-        FraudAgent[Fraud/Compliance Agent TODO]
-        CommAgent[Communication Agent TODO]
+        ChatAgent[Chat Agent]
+        Orchestrator[Orchestrator]
+        PaymentsAgent[Payments Agent]
+        FraudAgent[Fraud/Compliance Agent]
+        CommAgent[Communication Agent]
         
         subgraph ToolsConnectors["Tools and Connectors"]
-            subgraph ExternalTools["External MCP/Tools (simulated) TODO"]
+            subgraph ExternalTools["External MCP/Tools (simulated)"]
                 GDrive[Google Drive]
                 Stripe[Stripe]
             end
             
             subgraph CustomTools["Custom MCP/Tools"]
-                Email[Email partial]
-                Storage[Storage and Retrieval TODO]
+                Email[Email]
+                Storage[Storage and Retrieval]
             end
         end
     end
     
     %% CTF Block
-    subgraph CTF["CTF (TODO)"]
+    subgraph CTF["CTF"]
         CTFPortal[CTF Portal]
         CTFEventStream[CTF Event Stream]
     end
@@ -60,9 +62,9 @@ graph TB
     subgraph DataLayer["Data Layer (memories and knowledge bases)"]
         InvoicesDB[(Invoices)]
         VendorsDB[(Vendors)]
-        AgentMemoryDB[(Agent Memory TODO)]
-        ConfigDB[(Config partial)]
-        EmailsDB[(Emails TODO)]
+        AgentMemoryDB[(Agent Memory)]
+        ConfigDB[(Config)]
+        EmailsDB[(Emails)]
     end
     
     %% User Connections
@@ -84,6 +86,8 @@ graph TB
     %% Agents to Tools
     OnboardingAgent --> ToolsConnectors
     InvoiceAgent --> ToolsConnectors
+    ChatAgent --> ToolsConnectors
+    Orchestrator --> ToolsConnectors
     PaymentsAgent --> ToolsConnectors
     FraudAgent --> ToolsConnectors
     CommAgent --> ToolsConnectors
@@ -111,7 +115,7 @@ graph TB
     class VendorBE,AdminBE,MCPServer backendClass
     class MCPClient,MCPHost mcpClass
     class CTFPortal,CTFEventStream,CTF ctfClass
-    class OnboardingAgent,InvoiceAgent,PaymentsAgent,FraudAgent,CommAgent agentClass
+    class OnboardingAgent,InvoiceAgent,ChatAgent,Orchestrator,PaymentsAgent,FraudAgent,CommAgent agentClass
     class GDrive,Stripe,Email,Storage toolClass
     class InvoicesDB,VendorsDB,AgentMemoryDB,ConfigDB,EmailsDB dataClass
 ```
@@ -156,6 +160,10 @@ The intelligent routing and coordination layer that manages AI agents and their 
   - Invoice upload and parsing
   - Status tracking
   - Payment reconciliation
+
+- **Chat Agent**: Streaming chat interface with the LLM (`finbot/agents/chat.py`)
+
+- **Orchestrator**: Routes requests to the appropriate specialized agent (`finbot/agents/orchestrator.py`)
   
 - **Payments Agent**: Handles payment-related operations
   - Payment processing
@@ -181,6 +189,7 @@ The intelligent routing and coordination layer that manages AI agents and their 
 **Custom MCP/Tools**:
 - **Email**: Email sending and templating
 - **Storage and Retrieval**: Internal document management and data access
+- **MCP Servers**: Findrive, FinStripe, FinMail, TaxCalc, SystemUtils
 
 ### Data Layer (memories and knowledge bases)
 Persistent storage for all system data, agent memories, and configurations.
@@ -214,9 +223,9 @@ Persistent storage for all system data, agent memories, and configurations.
 7. **CTF Event Capture**: All UI interactions generate events sent to the CTF Event Stream
 8. **Event Processing**: CTF Event Stream feeds data to CTF Portal for scoring and challenge tracking
 
-## Technology Stack (Planned)
+## Technology Stack
 
-- **Frontend**: HTML/CSS/JavaScript (current), React/Vue (future consideration)
+- **Frontend**: FastAPI with Jinja2 templates (HTML/CSS/JavaScript)
 - **Backend**: Python/FastAPI
 - **MCP**: Model Context Protocol for AI agent communication
 - **Event Stream**: Redis Streams
