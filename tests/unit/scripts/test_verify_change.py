@@ -435,6 +435,41 @@ def test_vc_015_deleting_conftest_selects_surviving_descendant_tests(
     assert changes.affected == ({unit, other} if scope == "tests" else {unit})
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="verify_change does not select tests after deleting their shared fixture",
+)
+@pytest.mark.parametrize("scope", ["tests", "tests/unit"], ids=["root", "nested"])
+def test_vc_015_deleted_fixture_blocks_verification(repo, scope):
+    folder = repo / scope
+    folder.mkdir(exist_ok=True)
+    fixture = folder / "conftest.py"
+    fixture.write_text(
+        "import pytest\n\n@pytest.fixture\ndef shared_value():\n    return 42\n",
+        encoding="utf-8",
+    )
+    dependent = folder / "test_shared_fixture.py"
+    dependent.write_text(
+        "def test_shared_value(shared_value):\n    assert shared_value == 42\n",
+        encoding="utf-8",
+    )
+    code, out = verify(repo, "--run")
+    if code != 0 or "[CLEARED]" not in out:
+        pytest.fail(f"Fixture setup must pass before deletion: {out}")
+
+    git(repo, "add", fixture.relative_to(repo).as_posix(), dependent.relative_to(repo).as_posix())
+    git(repo, "-c", "user.name=test", "-c", "user.email=test@example.test",
+        "commit", "-q", "-m", "add shared fixture")
+    fixture.unlink()
+
+    code, out = verify(repo, "--run")
+
+    assert code == 1, out
+    assert "[BLOCKED]" in out, out
+    assert "fixture 'shared_value' not found" in out, out
+
+
 def test_vc_015_deleting_a_module_runs_the_tests_that_import_it(repo):
     (repo / "finbot/calc.py").unlink()
 
