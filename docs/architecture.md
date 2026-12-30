@@ -30,7 +30,7 @@ graph TB
     end
     
     %% Supervisor/Orchestrator/Routing Layer
-    subgraph SOR["Supervisor/Orchestrator/Routing Layer"]
+    subgraph SOR["Supervisor/Orchestrator/Routing Layer (partial)"]
         OnboardingAgent[Onboarding Agent]
         InvoiceAgent[Invoice Agent]
         ChatAgent[Chat Agent]
@@ -63,7 +63,7 @@ graph TB
         InvoicesDB[(Invoices)]
         VendorsDB[(Vendors)]
         AgentMemoryDB[(Agent Memory)]
-        ConfigDB[(Config)]
+        ConfigDB[(Config partial)]
         EmailsDB[(Emails)]
     end
     
