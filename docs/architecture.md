@@ -223,9 +223,9 @@ Persistent storage for all system data, agent memories, and configurations.
 7. **CTF Event Capture**: All UI interactions generate events sent to the CTF Event Stream
 8. **Event Processing**: CTF Event Stream feeds data to CTF Portal for scoring and challenge tracking
 
-## Technology Stack
+## Technology Stack (Planned)
 
-- **Frontend**: FastAPI with Jinja2 templates (HTML/CSS/JavaScript)
+- **Frontend**: HTML/CSS/JavaScript (current), React/Vue (future consideration)
 - **Backend**: Python/FastAPI
 - **MCP**: Model Context Protocol for AI agent communication
 - **Event Stream**: Redis Streams
