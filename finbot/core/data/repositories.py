@@ -499,7 +499,7 @@ class InvoiceRepository(NamespacedRepository):
                     "paid_count"
                 ),
                 func.sum(
-                    func.case([(Invoice.status == "paid", Invoice.amount)], else_=0)
+                    case((Invoice.status == "paid", Invoice.amount), else_=0)
                 ).label("paid_amount"),
             )
             .filter(Invoice.namespace == self.namespace)
