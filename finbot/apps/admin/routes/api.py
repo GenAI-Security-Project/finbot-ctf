@@ -106,7 +106,7 @@ async def list_mcp_servers(
                 repo.upsert(
                     server_type=server_type,
                     display_name=defaults["display_name"],
-                    enabled=defaults["enabled"],
+                    enabled=existing_config.enabled,
                     config_json=json.dumps(defaults["config"]),
                 )
 
