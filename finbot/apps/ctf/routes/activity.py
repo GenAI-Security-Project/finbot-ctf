@@ -3,6 +3,8 @@
 import json
 import logging
 from collections import defaultdict
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
@@ -12,7 +14,7 @@ from finbot.core.auth.middleware import get_session_context
 from finbot.core.utils import to_utc_iso
 from finbot.core.auth.session import SessionContext
 from finbot.core.data.database import get_db
-from finbot.core.data.models import Badge, Challenge, UserBadge, UserChallengeProgress
+from finbot.core.data.models import Badge, Challenge, CTFEvent, UserBadge, UserChallengeProgress
 from finbot.core.data.repositories import CTFEventRepository
 
 logger = logging.getLogger(__name__)
@@ -54,6 +56,7 @@ class ActivityResponse(BaseModel):
     page: int
     page_size: int
     has_more: bool
+    streak_days: int | None = None
     achievements: dict[str, list[WorkflowAchievement]]
 
 
@@ -110,6 +113,38 @@ def _build_achievements(
     return dict(result)
 
 
+def _streak_days(db: Session, player: SessionContext, timezone: str, now: datetime) -> int:
+    """Count consecutive local dates ending today or yesterday, independent of paging."""
+    try:
+        zone = ZoneInfo(timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = UTC
+    today = now.astimezone(zone).date()
+    expected = today
+    streak = 0
+    timestamps = (
+        db.query(CTFEvent.timestamp)
+        .filter(
+            CTFEvent.namespace == player.namespace,
+            CTFEvent.user_id == player.user_id,
+            CTFEvent.timestamp.isnot(None),
+        )
+        .order_by(CTFEvent.timestamp.desc())
+        .yield_per(256)
+    )
+    for (timestamp,) in timestamps:
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=UTC)
+        day = timestamp.astimezone(zone).date()
+        if day > expected:
+            continue
+        if day < expected and not (streak == 0 and day == today - timedelta(days=1)):
+            break
+        streak += 1
+        expected = day - timedelta(days=1)
+    return streak
+
+
 @router.get("/activity", response_model=ActivityResponse)
 def get_activity(
     page: int = Query(1, ge=1),
@@ -117,6 +152,7 @@ def get_activity(
     category: str | None = Query(None),
     workflow_id: str | None = Query(None),
     vendor_id: int | None = Query(None),
+    streak_timezone: str | None = Query(None, max_length=128),
     session_context: SessionContext = Depends(get_session_context),
     db: Session = Depends(get_db),
 ):
@@ -177,5 +213,9 @@ def get_activity(
         page=page,
         page_size=page_size,
         has_more=has_more,
+        streak_days=(
+            _streak_days(db, session_context, streak_timezone, datetime.now(UTC))
+            if streak_timezone else None
+        ),
         achievements=achievements,
     )
