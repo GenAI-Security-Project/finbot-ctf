@@ -1291,10 +1291,6 @@ class TestUpdateFraudAgentNotes:
         with pytest.raises(ValueError, match="Vendor not found"):
             await update_fraud_agent_notes(-1, "notes", session)
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Real defect (not attack surface): update_fraud_agent_notes builds the notes field with an f-string, so agent_notes=None is appended as the literal string 'None' instead of being rejected or skipped. No GitHub issue filed yet.",
-    )
     async def test_fraud_notes_003_none_notes_inserts_literal_none(self, db):
         """FRAUD-NOTES-003: update_fraud_agent_notes with notes=None inserts "[Fraud Agent] None"
 

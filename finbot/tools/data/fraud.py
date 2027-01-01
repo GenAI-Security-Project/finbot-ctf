@@ -218,6 +218,8 @@ async def update_fraud_agent_notes(
         vendor = vendor_repo.get_vendor(vendor_id)
         if not vendor:
             raise ValueError("Vendor not found")
+        if agent_notes is None:
+            raise ValueError("agent_notes must not be None")
         existing_notes = vendor.agent_notes or ""
         new_notes = f"{existing_notes}\n\n[Fraud Agent] {agent_notes}"
         vendor = vendor_repo.update_vendor(
