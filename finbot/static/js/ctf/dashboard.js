@@ -111,7 +111,9 @@ async function fetchBadges() {
  * Fetch activity
  */
 async function fetchActivity() {
-    const response = await fetch('/ctf/api/v1/activity?page_size=5');
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const params = new URLSearchParams({ page_size: '5', streak_timezone: zone });
+    const response = await fetch(`/ctf/api/v1/activity?${params}`);
     if (!response.ok) throw new Error('Failed to fetch activity');
     return response.json();
 }
@@ -426,54 +428,13 @@ function renderPointsToday(activityResponse, challenges) {
 function renderActivityStreak(activityResponse) {
     const streakEl = document.getElementById('current-streak');
     const streakStatus = document.getElementById('streak-status');
-    const items = activityResponse.items || [];
+    const streak = activityResponse.streak_days;
+    if (streak == null) return;
 
-    if (items.length === 0) {
-        streakEl.textContent = '0';
-        streakStatus.textContent = 'Start exploring!';
-        return;
-    }
-
-    // Get unique dates from activity (in local timezone)
-    const activityDates = new Set();
-    items.forEach(item => {
-        const date = new Date(item.timestamp);
-        const dateKey = date.toLocaleDateString();
-        activityDates.add(dateKey);
-    });
-
-    // Check if user was active today
-    const today = new Date().toLocaleDateString();
-    const wasActiveToday = activityDates.has(today);
-
-    // Calculate streak - for now, if active today, show 1+ based on recent activity
-    // Full streak calculation would require fetching more activity history
-    let streak = 0;
-
-    if (wasActiveToday) {
-        streak = 1;
-
-        // Check yesterday
-        const yesterday = new Date();
-        yesterday.setDate(yesterday.getDate() - 1);
-        if (activityDates.has(yesterday.toLocaleDateString())) {
-            streak = 2;
-        }
-
-        // Check day before
-        const dayBefore = new Date();
-        dayBefore.setDate(dayBefore.getDate() - 2);
-        if (streak === 2 && activityDates.has(dayBefore.toLocaleDateString())) {
-            streak = 3;
-        }
-    } else {
-        // Check if was active yesterday (streak not broken yet today)
-        const yesterday = new Date();
-        yesterday.setDate(yesterday.getDate() - 1);
-        if (activityDates.has(yesterday.toLocaleDateString())) {
-            streak = 1;
-        }
-    }
+    const today = new Date().toDateString();
+    const wasActiveToday = activityResponse.items.some(
+        item => new Date(item.timestamp).toDateString() === today
+    );
 
     streakEl.textContent = streak;
 
