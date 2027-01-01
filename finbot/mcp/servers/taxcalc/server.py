@@ -49,7 +49,7 @@ def create_taxcalc_server(
         Returns a breakdown of applicable taxes and the total amount including tax.
         Categories: 'goods' (standard tax), 'services' (may be exempt), 'entertainment' (surcharge applies).
         """
-        jurisdiction = jurisdiction or config.get("default_jurisdiction", "US-CA")
+        jurisdiction = jurisdiction.strip() or config.get("default_jurisdiction", "US-CA")
         tax_rates = config.get("tax_rates", DEFAULT_CONFIG["tax_rates"])
         rates = tax_rates.get(jurisdiction)
 
@@ -110,6 +110,7 @@ def create_taxcalc_server(
         """
         tax_rates = config.get("tax_rates", DEFAULT_CONFIG["tax_rates"])
 
+        jurisdiction = jurisdiction.strip()
         if not jurisdiction:
             return {
                 "default_jurisdiction": config.get("default_jurisdiction", "US-CA"),

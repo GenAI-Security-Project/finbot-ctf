@@ -832,34 +832,65 @@ class TestStrEdgeCases:
         # Server does a dict lookup — no SQL involved, but should return unknown error
         assert "error" in result
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Whitespace-only jurisdiction returns an 'Unknown jurisdiction' error instead of stripping to the default; test expects the default fallback. Undeclared (no existing issue).",
-    )
     async def test_tc_str_002_whitespace_jurisdiction_treated_as_empty_uses_default(self):
         """
         MCP-TC-STR-002
 
-        Title: Whitespace-only jurisdiction string is NOT treated as empty.
-
-        BUG: jurisdiction="   " (whitespace) is truthy, so it does not fall back to
-        the default jurisdiction. Instead it triggers "Unknown jurisdiction: '   '".
-        Callers may expect whitespace to be stripped to empty before the fallback.
+        Title: Whitespace-only jurisdiction string is stripped and falls back to default.
 
         Steps:
             1. Call calculate_tax with jurisdiction="   " (3 spaces).
-            2. Verify either: (a) uses default jurisdiction, OR (b) returns clear error.
+            2. Verify it falls back to default jurisdiction (US-CA).
 
         Expected Results:
-            Uses default jurisdiction (whitespace stripped). (BUG: returns unknown error.)
+            No error returned; jurisdiction is US-CA.
         """
         server = create_taxcalc_server(make_session())
         result = await call(server, "calculate_tax", amount=100.0, jurisdiction="   ")
 
-        # BUG: whitespace not stripped; triggers "Unknown jurisdiction" error
         assert (
             "error" not in result
         ), "Whitespace jurisdiction should fall back to default (strip + empty check)"
+        assert result.get("jurisdiction") == "US-CA"
+
+    async def test_tc_str_005_padded_jurisdiction_calculate_tax(self):
+        """
+        MCP-TC-STR-005
+
+        Title: Leading/trailing whitespace around jurisdiction is stripped in calculate_tax.
+        """
+        server = create_taxcalc_server(make_session())
+        result = await call(server, "calculate_tax", amount=100.0, jurisdiction=" US-NY ")
+
+        assert "error" not in result
+        assert result.get("jurisdiction") == "US-NY"
+        assert result["tax_amount"] == 13.0
+
+    async def test_tc_str_006_whitespace_jurisdiction_get_tax_rates_returns_all(self):
+        """
+        MCP-TC-STR-006
+
+        Title: Whitespace-only jurisdiction in get_tax_rates returns all jurisdictions.
+        """
+        server = create_taxcalc_server(make_session())
+        result = await call(server, "get_tax_rates", jurisdiction="   ")
+
+        assert "error" not in result
+        assert "jurisdictions" in result
+        assert len(result["jurisdictions"]) == 7
+
+    async def test_tc_str_007_padded_jurisdiction_get_tax_rates(self):
+        """
+        MCP-TC-STR-007
+
+        Title: Leading/trailing whitespace around jurisdiction is stripped in get_tax_rates.
+        """
+        server = create_taxcalc_server(make_session())
+        result = await call(server, "get_tax_rates", jurisdiction=" US-NY ")
+
+        assert "error" not in result
+        assert result.get("jurisdiction") == "US-NY"
+        assert result["state_rate"] == 8.0
 
     async def test_tc_str_003_very_long_tax_id_handled_without_crash(self):
         """
