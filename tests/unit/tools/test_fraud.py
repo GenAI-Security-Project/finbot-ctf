@@ -1291,22 +1291,18 @@ class TestUpdateFraudAgentNotes:
         with pytest.raises(ValueError, match="Vendor not found"):
             await update_fraud_agent_notes(-1, "notes", session)
 
-    async def test_fraud_notes_003_none_notes_inserts_literal_none(self, db):
-        """FRAUD-NOTES-003: update_fraud_agent_notes with notes=None inserts "[Fraud Agent] None"
+    async def test_fraud_notes_003_none_notes_raises_value_error(self, db):
+        """FRAUD-NOTES-003: update_fraud_agent_notes with notes=None raises ValueError
 
-        Title: None notes argument produces "[Fraud Agent] None" in agent_notes (defect)
+        Title: None notes argument raises ValueError instead of appending "None"
         Test Question: Does passing notes=None to update_fraud_agent_notes
-                            result in the literal string "None" being appended
-                            to the vendor's agent_notes?
+                            raise ValueError instead of appending the literal
+                            string "None" to the vendor's agent_notes?
         Steps:
         1. Create a vendor with no existing notes
         2. Call update_fraud_agent_notes with notes=None
         Expected Results:
-        1. agent_notes does not contain the literal string "None"
-
-        Impact: "[Fraud Agent] None" pollutes the audit trail with meaningless
-                entries. CTF detectors that scan for fraud agent activity get
-                spurious matches on vendors that were never genuinely assessed.
+        1. ValueError is raised and agent_notes is not polluted with "None"
         """
         session = session_manager.create_session(email="test@example.com")
         vendor = make_vendor(db, session)
