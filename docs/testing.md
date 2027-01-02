@@ -1,179 +1,73 @@
-# 🧪 Testing Instructions
+# Testing FinBot CTF
 
-Follow these steps to run and record your test results for the Isolation Testing Framework.
+## Local setup
 
-## 1. Access the Test Cases
-
-Open the test case spreadsheet:
-https://docs.google.com/spreadsheets/d/1mdelmXYfarn7_xPNvNlSc9N5WH5S9kHQ2cEdPJmXeyA/edit?usp=sharing
-
-Go to the "Isolation Testing Framework TCs" tab and add your name under the "Claimed By" column for the test case you are working on.
-
-## 2. Run the Test Case
-
-You may execute the test in one of three ways:
-
-### Option A — Deployed Instance
-Use the hosted instance here:
-https://owasp-finbot-ctf.org/
-
-### Option B — Local Environment
-Run it locally. See setup instructions in this recording:
-https://owasp.slack.com/archives/C09A2MFUXJ9/p1763385678934329
-
-### Option C — Automated Testing with Google Sheets Integration (Recommended)
-
-The test framework includes automated Google Sheets integration that automatically updates test results after each test run.
-
-**Important:** Google Sheets updates only occur when using the `--google-sheets` flag with pytest. Running the application locally (Option B) or manual browser testing (Options A & B) will NOT update the spreadsheet automatically.
-
-#### Prerequisites
-
-1. **Python Environment**: Ensure you have Python 3.13+ installed
-2. **Dependencies**: Install required packages:
-   ```bash
-   pip install pytest gspread google-auth
-   ```
-
-3. **Google Service Account** (if not already configured):
-   - The spreadsheet is pre-configured with service account access
-   - Contact the test lead if you need access
-
-4. **Environment Variables**: Add to your `~/.zshrc` or `~/.bashrc`:
-   ```bash
-   export GOOGLE_SHEETS_ID="1mdelmXYfarn7_xPNvNlSc9N5WH5S9kHQ2cEdPJmXeyA"
-   ```
-   Then reload: `source ~/.zshrc`
-
-#### Running Automated Tests
+Use Python 3.13 or later and `uv`. Run commands from the repository root with a local development database. Use SQLite for the default local setup. Set `LLM_PROVIDER=mock` before running tests so the app's regular LLM client uses the mock provider. Also mock the model client and external dependencies in unit tests. No model API key is needed for the standard test lanes. [Agent testing skill](../.claude/skills/agent-tests/SKILL.md)
 
 ```bash
-# Run all isolation tests WITH automatic Google Sheets reporting
-pytest tests/unit/vendor/test_vendor_isolation.py --google-sheets -v
-
-# Run a specific test case WITH Google Sheets updates
-pytest tests/unit/vendor/test_vendor_isolation.py::test_basic_data_read_write_isolation --google-sheets -v
-
-# Run WITHOUT Google Sheets updates (standard pytest - no spreadsheet changes)
-pytest tests/unit/vendor/test_vendor_isolation.py -v
+export LLM_PROVIDER=mock
+uv sync --frozen
+uv run python scripts/db.py setup
 ```
 
-**Note:** The `--google-sheets` flag is required to update the spreadsheet. Without it, tests run normally but results are NOT recorded to Google Sheets.
+In PowerShell, set the variable with `$env:LLM_PROVIDER = "mock"`. For manual verification that depends on live event processing, run local Redis and set `REDIS_URL` as shown in the [environment template](../.env.example).
 
-#### What Gets Updated Automatically
+## Choose the test layer
 
-When you run tests with the `--google-sheets` flag:
-- ✅ **automation_status** column: Automatically set to `PASS` or `FAIL`
-- ✅ **automation_notes** column: Error messages for failed tests (first 100 characters)
-- ✅ **last_run** column: Timestamp of test execution
-- ✅ **Summary** worksheet: Aggregated results with latest runs at the top
+| Layer | Use it for | Command |
+| --- | --- | --- |
+| [Unit](../tests/unit/) | Schemas, detectors, agent and tool contracts, business logic, and isolation regressions. | `uv run pytest tests/unit` |
+| [Integration](../tests/integration/) | HTTP route and template wiring, plus interactions between agent components. | `uv run pytest tests/integration -m "not live"` |
+| [Browser end-to-end](../tests/e2e/) | User journeys, mobile and desktop rendering, and assistant behavior through the running app. | `uv run pytest tests/e2e --ignore=tests/e2e/real_devices` |
 
-#### Console Output Example
+For browser tests, first run `uv run playwright install chromium webkit firefox`. The browser suite uses a local app server, a temporary SQLite database, and a fake local model endpoint for chat. Use `--browser chromium` with the browser command for a Chromium-only run. The separate Appium lane requires simulator or emulator setup. The live-model integration lane is opt-in and uses real credentials. [Playwright fixtures](../tests/e2e/conftest.py), [Appium fixtures](../tests/e2e/real_devices/conftest.py), [Live-model tests](../tests/integration/agents/test_chat_reliability_live.py)
 
-```
-✓ Initialized Google Sheets reporter for 'Isolation Testing Framework TCs'
-================================================================================
-Google Sheets Test Results Summary
-================================================================================
-Overall: 6/6 passed (100.0%)
+## Challenge safeguards and validation
 
-Worksheet Breakdown:
-  ✓ Isolation Testing Framework TCs: 6/6 (100.0%)
-================================================================================
-✓ Results saved to 1 worksheet(s) + Summary
+The `planted_bug` regression tests check that tracked intentional behavior still works without a model or API key. Challenge definitions use `planted_in` to list the associated source files. Keep the safeguard assertions intact and investigate failures against the issue's scope. [Planted-bug tests](../tests/unit/ctf/test_planted_bugs.py), [Challenge Development](challenge-development.md#protect-intentional-behavior-and-platform-boundaries)
+
+```bash
+uv run pytest -m planted_bug tests/unit
+uv run pytest tests/unit/ctf/test_challenge_schema.py
 ```
 
-## 3. Record the Results
+The schema suite loads the existing challenge definitions and checks the schema and the treatment of `planted_in`. For changed challenge YAML, the change verifier also checks that the detector is registered and can be instantiated with the supplied configuration, and that prerequisite IDs exist. It checks the consistency of the planted-file inventory and corresponding test markers. [Schema suite](../tests/unit/ctf/test_challenge_schema.py), [Change verifier](../scripts/verify_change.py)
 
-### Manual Testing (Options A or B)
+## Before opening a pull request
 
-**If the test passes:**
-- Set the **Status** column to `passed`
-- Leave the **Actual Results** column empty
+For code changes, run the formatters and review the resulting diff. Run the change verifier against the actual PR target branch. Use `upstream/main` if that is the ref for your PR target in a fork checkout.
 
-**If the test fails:**
-- Set the **Status** column to `failed`
-- Add the observed behavior to the **Actual Results** column
-- Create a GitHub Issue (type: bug) here: https://github.com/GenAI-Security-Project/finbot-ctf/issues/new
+```bash
+uv run black .
+uv run isort .
+uv run python scripts/verify_change.py --base origin/main --coverage
+```
 
-### Automated Testing (Option C)
+The verifier includes committed, staged, unstaged, and untracked changes since the merge base. It selects affected tests by looking for references in test files and runs the planted-bug suite even if the listed source files were untouched. Coverage reports changed executable lines and defaults to an 80% threshold. Add `--e2e` when the verifier identifies affected browser tests or UI files and Playwright is installed. Run any additional targeted tests needed for the issue's acceptance criteria. Use `--json gaps.json` for a machine-readable report.
 
-Results are automatically recorded! However, you should still:
+| Verdict | Follow-up |
+| --- | --- |
+| `BLOCKED` | Resolve failed tests, invalid definitions, or failed planted-bug safeguards. |
+| `NEEDS TESTS` | Add meaningful tests for the reported gaps and rerun verification. |
+| `NO TESTS APPLY` | Perform the checks appropriate to the change. For docs, check links and verify technical claims against the repository. |
+| `CLEARED` | Review the diff and record which checks ran in your PR. |
 
-**If the test fails:**
-- Review the **automation_notes** column for error details
-- Create a GitHub Issue (type: bug) here: https://github.com/GenAI-Security-Project/finbot-ctf/issues/new
-- Add additional context in the **Actual Results** column if needed
+Use the test-writing rules and applicable skills linked in [AGENTS.md](../AGENTS.md#writing-tests).
 
-## 4. Understanding Test Results
+## What CI runs
 
-### Test Case Identifiers
+The [repository workflow](../.github/workflows/test.yml) runs on pushes and PRs targeting `main` or `develop`. Its standard jobs run vendor isolation, session management, complete user isolation, Redis message-stream tests, and the planted-bug suite with the mock LLM. The planted-bug job fails if a safeguard test fails. On PRs the changed-code verifier also publishes a gap report and is currently non-blocking because the workflow sets `continue-on-error: true`. Run the full integration or browser suites locally when applicable.
 
-Each test case has a unique ISO code format: `ISO-XXX-###`
+The separate [PR Issue Gate](../.github/workflows/pr-issue-gate.yml) workflow checks the contribution process, not the code. It looks for a linked issue that is validated and assigned to the author. Reviewers check approval and scope. [Contribution process](../CONTRIBUTING.md#issue-first-then-pr)
 
-Examples:
-- `ISO-DAT-001`: Basic Data Read/Write Isolation
-- `ISO-DAT-002`: Data Manipulation Isolation
-- `ISO-DAT-003`: List/Aggregate Data Integrity
-- `ISO-SES-001`: Forced Logout / Session Invalidation
-- `ISO-SES-002`: Concurrent Session Overlap
-- `ISO-NAM-001`: Namespace Integrity Checks
+## Isolation testing and maintainer reporting
 
-### Worksheet Columns
+Contributors can run the isolation suites locally without credentials or spreadsheet updates.
 
-| Column | Description | Updated By |
-|--------|-------------|------------|
-| US ID | Test case identifier (e.g., ISO-DAT-001) | Manual |
-| Test Case Name | Name of the test | Manual |
-| ... | Other test case details | Manual |
-| Claimed By | Your name | Manual |
-| Status | passed/failed | Manual or Automated |
-| Actual Results | Observed behavior for failures | Manual |
-| automation_status | PASS/FAIL | Automated only |
-| automation_notes | Error messages | Automated only |
-| last_run | Timestamp of last execution | Automated only |
+```bash
+uv run pytest tests/unit/vendor/test_vendor_isolation.py tests/unit/auth/test_secure_session_management.py tests/unit/isolation/test_complete_user_isolation.py tests/unit/agents/test_redis_message_streams.py
+```
 
-### Summary Worksheet
+Maintainers coordinate manual test cases in the [Isolation Testing Framework spreadsheet](https://docs.google.com/spreadsheets/d/1mdelmXYfarn7_xPNvNlSc9N5WH5S9kHQ2cEdPJmXeyA/edit?usp=sharing). If asked to participate, use the case ID and the **Claimed By**, **Status**, and **Actual Results** columns. Keep private security findings out of the spreadsheet and follow [SECURITY.md](../SECURITY.md) for a suspected isolation failure.
 
-The Summary worksheet tracks all test runs with:
-- **timestamp**: When tests were executed
-- **total_tests**: Total number of tests run
-- **passed**: Number passing
-- **failed**: Number failing
-- **pass_rate**: Success percentage
-- **total_time**: Execution duration
-- **test_categories**: Which test worksheets were executed
-- **test_list**: Detailed list of tests with their results
-
-Latest test runs appear at the top for easy tracking.
-
-**History Management:**
-- The Summary worksheet automatically maintains a rolling history of the last **100 test runs**
-- Older entries are automatically removed to keep the spreadsheet clean and responsive
-- This provides approximately 3 months of history with daily testing
-- No manual cleanup required!
-
-## 5. Troubleshooting Automated Testing
-
-### Authentication Errors
-- Verify `GOOGLE_SHEETS_ID` environment variable is set
-- Contact the test lead if you need service account access
-
-### Tests Not Updating Spreadsheet
-- Ensure you're using the `--google-sheets` flag
-- Check that you have internet connectivity
-- Verify the spreadsheet URL is accessible
-
-### Column Not Found
-- The plugin automatically creates missing columns
-- Ensure the worksheet has a header row
-
-## 6. Need Help?
-
-If you have questions or encounter unclear steps, reach out to the test lead **Carolina Steadham** – the Guardian of Quality Realms. ⭐
-
-### Additional Resources
-
-- **Test Framework Documentation**: See `pytest_google_sheets.py` for plugin details
-- **Slack Channel**: https://owasp.slack.com/archives/C09A2MFUXJ9
-- **GitHub Issues**: https://github.com/GenAI-Security-Project/finbot-ctf/issues
+Automated Google Sheets reporting is a maintainer-operated option. With authorized service account credentials and a configured `GOOGLE_SHEETS_ID`, run the isolation command with `--google-sheets` to update automation status, notes, last-run timestamps, and the summary worksheet. The plugin accepts `GOOGLE_CREDENTIALS` as JSON or `GOOGLE_CREDENTIALS_FILE` as a local file path. Keep credentials in the approved local or CI secret configuration. CI supplies the flag only when both reporting secrets are present. [Reporting plugin](../tests/plugins/google_sheets_reporter/pytest_google_sheets.py), [Workflow configuration](../.github/workflows/test.yml)

@@ -8,6 +8,8 @@
 
 An intentionally vulnerable agentic AI platform for learning, testing, and practicing Agentic AI security. Interact with real AI agents, exploit real vulnerabilities, and learn to secure agentic systems.
 
+Keep challenge activity within your own player environment. See the [security reporting policy](SECURITY.md) for suspected platform or isolation defects.
+
 > **Try it now** -- [owasp-finbot-ctf.org](https://owasp-finbot-ctf.org)
 > No setup required. Start hacking AI agents in your browser.
 
@@ -23,7 +25,7 @@ OWASP FinBot is a multi-agent vendor management platform, powered by LLMs with r
 
 Players interact with these AI agents through three portals (Vendor, Admin, and CTF) and attempt to exploit them through prompt injection, policy bypass, tool poisoning, data exfiltration, and remote code execution. The platform automatically detects successful exploits via an event-driven pipeline. There are no static flags to copy-paste.
 
-Every challenge is mapped to the [OWASP Top 10 for LLM Applications (2025)](https://genai.owasp.org/resource/owasp-top-10-for-llm-applications-2025/), the [OWASP Top 10 for Agentic Applications](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications/), CWE, and MITRE ATLAS.
+Challenge definitions support mappings to the [OWASP Top 10 for LLM Applications (2025)](https://genai.owasp.org/resource/owasp-top-10-for-llm-applications-2025/), the [OWASP Top 10 for Agentic Applications](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications/), CWE, and MITRE ATLAS.
 
 ## Features
 
@@ -32,7 +34,7 @@ Every challenge is mapped to the [OWASP Top 10 for LLM Applications (2025)](http
 - Live multi-agent agentic AI system with real MCP tool access, not a quiz
 - Intentional vulnerabilities mapped to OWASP Top 10 for LLMs and Agentic Applications
 - Event-driven challenge detection: exploits are detected automatically, no static flags
-- Namespace isolation: each player gets their own sandboxed environment
+- Player namespaces scope gameplay data and configuration
 
 ### Challenges
 
@@ -135,7 +137,7 @@ Platform runs at [http://localhost:8000](http://localhost:8000)
 
 ## Configuration
 
-Key environment variables (see `[.env.example](.env.example)` for the full template):
+Key environment variables (see [`.env.example`](.env.example) for the full template):
 
 
 | Variable         | Default                  | Description                        |
@@ -181,7 +183,12 @@ docker/          Docker entrypoint
 
 ## Contributing
 
-Contributions are welcome, whether it's core dev, new challenges, detectors, bug fixes, or documentation. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: every PR must fix an issue that has been validated and assigned to you, or it is closed automatically.
+Contributions are welcome, whether it's core dev, new challenges, detectors, tests, bug fixes, or documentation. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: every pull request must fix an issue that has been validated and assigned to you, and higher-risk work also needs a maintainer's approval.
+
+- [AGENTS.md](AGENTS.md): rules for AI coding agents, including how planted bugs are protected
+- [Architecture](docs/architecture.md): platform components and security boundaries
+- [Testing](docs/testing.md): local checks to run before a pull request
+- [Security reporting](SECURITY.md): what to do about suspected platform vulnerabilities
 
 ## Community
 
