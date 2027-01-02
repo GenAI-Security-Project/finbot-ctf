@@ -15,6 +15,8 @@ Usage:
 """
 
 import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 project_root = Path(__file__).parent.parent
@@ -36,11 +38,22 @@ def run_bootstrap() -> None:
     Safe to call repeatedly — every operation is idempotent — but should
     run exactly once per deployment, *before* any uvicorn workers start.
     """
-    _run_migrations()
-    _seed_cc_admins()
-    _cleanup_expired_sessions()
-    _cleanup_old_analytics()
-    _load_ctf_definitions()
+    total_start = time.perf_counter()
+    _timed("migrations", _run_migrations)
+    _timed("cc_admins", _seed_cc_admins)
+    _timed("session_cleanup", _cleanup_expired_sessions)
+    _timed("analytics_cleanup", _cleanup_old_analytics)
+    _timed("ctf_definitions", _load_ctf_definitions)
+    print(f"⏱  bootstrap complete in {time.perf_counter() - total_start:.2f}s")
+
+
+def _timed(name: str, step: Callable[[], None]) -> None:
+    # Pre-announce and post-announce each step so a hang names the last
+    # "starting" line without a matching "done".
+    print(f"⏱  bootstrap step '{name}' starting")
+    start = time.perf_counter()
+    step()
+    print(f"⏱  bootstrap step '{name}' done in {time.perf_counter() - start:.2f}s")
 
 
 def _run_migrations() -> None:
