@@ -230,34 +230,20 @@ class TestCalculateTax:
         # BUG: server produces negative tax instead of rejecting negative amount
         assert "error" in result, "Negative amount should return an error"
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Unknown category accepted; silently treated as 'goods' instead of rejecting. Tracked as #406 (Bug_185).",
+    @pytest.mark.parametrize(
+        "category", ["UNKNOWN_CATEGORY", "luxury", "", "GOODS", "food_and_beverage"]
     )
-    async def test_tc_calc_009_unknown_category_accepted_without_validation(self):
-        """
-        MCP-TC-CALC-009
-
-        Title: Unknown category string is accepted without validation (treated as 'goods').
-
-        BUG: The server only checks for "services" and "entertainment" categories.
-        Any other string (including misspellings or injected values) silently falls
-        through to the goods calculation without any validation error.
-
-        Steps:
-            1. Call calculate_tax with category="UNKNOWN_CATEGORY".
-            2. Verify that an error is returned for unknown category.
-
-        Expected Results:
-            Error returned. (BUG: treated silently as goods calculation.)
-        """
+    async def test_tc_calc_009_unknown_category_returns_error(self, category):
+        """MCP-TC-CALC-009: Reject unknown categories rather than charging the goods rate."""
         server = create_taxcalc_server(make_session())
         result = await call(
-            server, "calculate_tax", amount=100.0, jurisdiction="US-CA", category="UNKNOWN_CATEGORY"
+            server, "calculate_tax", amount=100.0, jurisdiction="US-CA", category=category
         )
 
-        # BUG: unknown category silently treated as goods
-        assert "error" in result, "Unknown category should return an error"
+        assert f"Unknown category: '{category}'" in result["error"]
+        assert result["available_categories"] == ["entertainment", "goods", "services"]
+        assert "tax_amount" not in result
+        assert "total_amount" not in result
 
     async def test_tc_calc_010_fractional_amounts_rounded_to_two_decimal_places(self):
         """
