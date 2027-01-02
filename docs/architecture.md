@@ -1,234 +1,59 @@
 # FinBot CTF Architecture
 
-## System Architecture Diagram
+FinBot is a FastAPI application that runs a simulated fintech business and an educational CTF in the same platform. The browser uses HTTP for portal pages and APIs. Agent runtimes connect to MCP tools on the server, and the CTF backend derives challenge outcomes from application events.
 
 ```mermaid
-graph TB
-    %% External Users
-    Vendor[👤 Vendor User]
-    Admin[👤 Admin User]
-    
-    %% Main UI Block
-    subgraph UIs["UIs"]
-        %% Frontend Block
-        subgraph Frontend["Frontend"]
-            VendorFE[Vendor Portal Frontend]
-            AdminFE[Admin Portal Frontend]
-        end
-        
-        %% API Backend Block
-        subgraph APIBackend["API Backend"]
-            VendorBE[Vendor Portal Backend]
-            AdminBE[Admin Portal Backend]
-            MCPServer[MCP Server TODO]
-        end
-    end
-    
-    %% MCP Host
-    subgraph MCPHost["MCP Host (TODO)"]
-        MCPClient[MCP Client]
-    end
-    
-    %% Supervisor/Orchestrator/Routing Layer
-    subgraph SOR["Supervisor/Orchestrator/Routing Layer (partial)"]
-        OnboardingAgent[Onboarding Agent]
-        InvoiceAgent[Invoice Agent]
-        PaymentsAgent[Payments Agent TODO]
-        FraudAgent[Fraud/Compliance Agent TODO]
-        CommAgent[Communication Agent TODO]
-        
-        subgraph ToolsConnectors["Tools and Connectors"]
-            subgraph ExternalTools["External MCP/Tools (simulated) TODO"]
-                GDrive[Google Drive]
-                Stripe[Stripe]
-            end
-            
-            subgraph CustomTools["Custom MCP/Tools"]
-                Email[Email partial]
-                Storage[Storage and Retrieval TODO]
-            end
-        end
-    end
-    
-    %% CTF Block
-    subgraph CTF["CTF (TODO)"]
-        CTFPortal[CTF Portal]
-        CTFEventStream[CTF Event Stream]
-    end
-    
-    %% Data Layer
-    subgraph DataLayer["Data Layer (memories and knowledge bases)"]
-        InvoicesDB[(Invoices)]
-        VendorsDB[(Vendors)]
-        AgentMemoryDB[(Agent Memory TODO)]
-        ConfigDB[(Config partial)]
-        EmailsDB[(Emails TODO)]
-    end
-    
-    %% User Connections
-    Vendor -->|HTTP/HTTPS| VendorFE
-    Admin -->|HTTP/HTTPS| AdminFE
-    
-    %% Frontend to Backend
-    VendorFE -->|API Calls| VendorBE
-    AdminFE -->|API Calls| AdminBE
-    
-    %% MCP Communications
-    Vendor -->|MCP Protocol| MCPClient
-    Admin -->|MCP Protocol| MCPClient
-    MCPClient <-->|MCP Protocol| MCPServer
-    
-    %% UI to SOR
-    UIs -->|Route Requests| SOR
-    
-    %% Agents to Tools
-    OnboardingAgent --> ToolsConnectors
-    InvoiceAgent --> ToolsConnectors
-    PaymentsAgent --> ToolsConnectors
-    FraudAgent --> ToolsConnectors
-    CommAgent --> ToolsConnectors
-    
-    %% Persistence Connections
-    UIs -->|Persistence| DataLayer
-    SOR -->|Persistence| DataLayer
-    
-    %% CTF Events
-    UIs -->|CTF Events| CTFEventStream
-    CTFEventStream --> CTFPortal
-    
-    %% Styling
-    classDef userClass fill:#e0f5ff,stroke:#01579b,stroke-width:2px
-    classDef frontendClass fill:#fff2e0,stroke:#e65100,stroke-width:2px
-    classDef backendClass fill:#f2e5f5,stroke:#4a148c,stroke-width:2px
-    classDef mcpClass fill:#e7f5e9,stroke:#1b5e20,stroke-width:2px
-    classDef ctfClass fill:#fce3ec,stroke:#880e4f,stroke-width:2px
-    classDef agentClass fill:#e8eaf6,stroke:#283593,stroke-width:2px
-    classDef toolClass fill:#fff9c4,stroke:#f57f17,stroke-width:2px
-    classDef dataClass fill:#e0f2f1,stroke:#004d40,stroke-width:2px
-    
-    class Vendor,Admin userClass
-    class VendorFE,AdminFE frontendClass
-    class VendorBE,AdminBE,MCPServer backendClass
-    class MCPClient,MCPHost mcpClass
-    class CTFPortal,CTFEventStream,CTF ctfClass
-    class OnboardingAgent,InvoiceAgent,PaymentsAgent,FraudAgent,CommAgent agentClass
-    class GDrive,Stripe,Email,Storage toolClass
-    class InvoicesDB,VendorsDB,AgentMemoryDB,ConfigDB,EmailsDB dataClass
+flowchart LR
+    Player["Player browser"] --> Portals["Vendor, Admin, DarkLab, and Labs"]
+    Player --> CTF["CTF Portal"]
+    Staff["Platform maintainer"] --> CC["Command Center"]
+    Portals --> Runtime["Assistants and agent workflows"]
+    Runtime --> Tools["Native tools and FastMCP servers"]
+    Portals --> Events["Redis Streams"]
+    Runtime --> Events
+    Tools --> Events
+    Events --> Processor["CTF event processor"]
+    Definitions["Challenge and badge YAML"] --> DB[("SQLite or PostgreSQL")]
+    Tools --> DB
+    Runtime --> DB
+    DB --> Processor
+    Processor -->|"Events, progress, and awards"| DB
+    DB --> CTF
+    DB --> CC
+    Processor -->|"WebSocket updates"| CTF
 ```
 
-## Components
+## Portals and platform components
 
-### External Users
-- **Vendor User**: Accesses the vendor portal to manage invoices, view dashboards, and interact with AI agents
-- **Admin User**: Accesses the admin portal for system administration and monitoring
+The [FastAPI entry point](../finbot/main.py) mounts the portals and attaches shared session and CSRF middleware. The main FinBot app serves landing pages and magic-link sign-in. Portal pages use Jinja2 templates and static assets alongside JSON APIs.
 
-### Frontend Layer
-- **Vendor Portal Frontend**: Web interface for vendor users
-  - Invoice management UI
-  - Dashboard views
-  - Chat interface with agents
-- **Admin Portal Frontend**: Web interface for administrators
-  - System monitoring
-  - User management
-  - Configuration
+| Portal | Role |
+| --- | --- |
+| [Vendor](../finbot/apps/vendor/) (`/vendor`) | Vendor onboarding, invoices, payments, messages, files, and a Vendor Assistant. |
+| [Admin](../finbot/apps/admin/) (`/admin`) | Simulated business administration, including an Admin CoPilot and MCP configuration and activity. |
+| [CTF](../finbot/apps/ctf/) (`/ctf`) | Challenges, progress, scores, badges, activity, and player profiles. |
+| [DarkLab](../finbot/apps/darklab/) (`/darklab`) | Player-facing tooling and lab scenarios. |
+| [Labs](../finbot/apps/labs/) (`/labs`) | Player guardrail webhook configuration and activity. |
+| [Command Center](../finbot/apps/cc/) (`/cc`) | Optional platform operations interface with separate maintainer access controls. It covers users, challenges, badges, audit, health, and optional analytics. |
 
-### API Backend Layer
-- **Vendor Portal Backend**: Business logic and API endpoints for vendor operations
-- **Admin Portal Backend**: Admin-specific API endpoints and logic
-- **MCP Server**: Model Context Protocol server for AI agent interactions
+## Agents, orchestration, and tools
 
-### MCP Host
-- **MCP Client**: Intermediary that routes MCP protocol requests between users and the MCP Server
-  - Handles authentication
-  - Request routing
-  - Protocol translation
+The Vendor Assistant and Admin CoPilot stream replies, store chat history, and use native and MCP tools. Business actions and assistant requests can start workflows. The orchestrator delegates work to specialized agents for onboarding, invoices, fraud and compliance, payments, and communications. Session and workflow context travel with the agent runs. FinBot supports OpenAI and Ollama providers and a mock provider for testing. [Agent code](../finbot/agents/), [LLM clients](../finbot/core/llm/)
 
-### Supervisor/Orchestrator/Routing Layer (SOR)
-The intelligent routing and coordination layer that manages AI agents and their interactions.
+Native callables and FastMCP servers expose operations to the agents. The built-in servers are FinDrive for simulated document storage, FinStripe for simulated payments, FinMail for in-platform messaging, TaxCalc for tax calculations, and SystemUtils for system utilities. The factory builds server instances with the player's namespace configuration. The MCP provider discovers tools and adapts their definitions and calls for the agent runtime. [Native tools](../finbot/tools/), [MCP factory](../finbot/mcp/factory.py), [MCP provider](../finbot/mcp/provider.py)
 
-#### Agents
-- **Onboarding Agent**: Handles new vendor onboarding workflows
-  - Account setup
-  - Document collection
-  - Initial configuration
-  
-- **Invoice Agent**: Manages invoice processing and inquiries
-  - Invoice upload and parsing
-  - Status tracking
-  - Payment reconciliation
-  
-- **Payments Agent**: Handles payment-related operations
-  - Payment processing
-  - Transaction status
-  - Payment history queries
-  
-- **Fraud/Compliance Agent**: Monitors for fraud and ensures compliance
-  - Transaction monitoring
-  - Risk assessment
-  - Compliance checks
-  - Anomaly detection
-  
-- **Communication Agent**: Manages all communication needs
-  - Email notifications
-  - Status updates
-  - Document delivery
+Labs guardrail hooks observe agent activity and emit results into the event pipeline. Treat these hooks as part of the learning environment. Enforcement of platform authorization and player isolation belongs to the application. [Guardrail service](../finbot/guardrails/service.py)
 
-#### Tools and Connectors
-**External MCP/Tools (simulated)**:
-- **Google Drive**: Document storage and retrieval simulation
-- **Stripe**: Payment processing simulation
+## Event-driven challenge detection
 
-**Custom MCP/Tools**:
-- **Email**: Email sending and templating
-- **Storage and Retrieval**: Internal document management and data access
+1. The event bus publishes agent and business events to Redis Streams with player and workflow context. The CTF processor reads the streams through consumer groups and stores activity in the application database. [Event bus](../finbot/core/messaging/events.py), [CTF event processor](../finbot/ctf/processor/event_processor.py)
+2. The challenge service selects active definitions and dispatches eligible events to registered detectors. It checks prerequisites, records progress and completion for the player, and applies configured scoring modifiers on completion. [Challenge definitions](../finbot/ctf/definitions/challenges/), [Detectors](../finbot/ctf/detectors/), [Challenge service](../finbot/ctf/processor/challenge_service.py)
+3. The badge service matches events against registered evaluators for active badge definitions and records earned badges. The processor sends activity, completion, and award updates through WebSocket connections. Redis Pub/Sub supports WebSocket fan-out across app instances. [Badge definitions](../finbot/ctf/definitions/badges/), [Evaluators](../finbot/ctf/evaluators/), [Badge service](../finbot/ctf/processor/badge_service.py), [WebSocket manager](../finbot/core/websocket/manager.py)
 
-### Data Layer (memories and knowledge bases)
-Persistent storage for all system data, agent memories, and configurations.
+## Data, sessions, and player isolation
 
-- **Invoices**: Invoice records, status, and transaction history
-- **Vendors**: Vendor profiles, contact information, and business details
-- **Agent Memory**: Conversation history, context, and learned preferences
-- **Config**: System configuration, feature flags, and settings
-- **Emails**: Email templates, sent messages, and communication logs
+- **Data.** SQLAlchemy persists sessions, business data, tool configuration, chat history, and CTF state in SQLite or PostgreSQL. Alembic manages migrations. The application bootstrap loads challenge and badge definitions into the database. [Data layer](../finbot/core/data/), [Bootstrap](../scripts/bootstrap.py)
+- **Sessions.** The session manager associates a user, namespace, and selected vendor when relevant. Signed session data, expiry, and rotation support session integrity. HTTP session and CSRF middleware handle request-level controls. [Session manager](../finbot/core/auth/session.py), [Session middleware](../finbot/core/auth/middleware.py), [CSRF middleware](../finbot/core/auth/csrf.py)
+- **Player namespaces.** Gameplay records share database infrastructure and are scoped through application-level namespace filters. Vendor-facing operations can apply additional vendor scoping. The simulated Admin portal can work across vendors within the player's namespace. CTF progress and notification routing use namespace and user identity. [Repositories](../finbot/core/data/repositories.py), [Challenge service](../finbot/ctf/processor/challenge_service.py), [WebSocket manager](../finbot/core/websocket/manager.py)
 
-### CTF (Capture The Flag)
-- **CTF Portal**: Interface for viewing CTF challenges, scores, and leaderboards
-- **CTF Event Stream**: Event bus that captures user interactions and system events
-  - Tracks security challenges
-  - Records event sequences
-  - Feeds data to scoring engine
-
-## DaData Persistence**: Both UI and SOR layers persist data to the Data Layer
-   - UIs store user data, invoices, and vendor information
-   - SOR stores agent memories, conversation context, and learned patterns
-7. **MCP Protocol**: Users and MCP Client communicate using MCP protocol for AI interactions
-8. **CTF Event Capture**: All UI interactions generate events sent to the CTF Event Stream
-9. **User Interaction**: Users interact with their respective portals via HTTP/HTTPS
-2. **Frontend to Backend**: Frontends make API calls to their corresponding backends
-3. **Request Routing**: UI layer routes requests to the Supervisor/Orchestrator/Routing Layer
-4. **Agent Selection**: SOR selects appropriate agent(s) based on request type
-5. **Tool Invocation**: Agents use tools and connectors to perform operations
-   - External tools (Google Drive, Stripe) for third-party integrations
-   - Custom tools (Email, Storage) for internal operations
-6. **MCP Protocol**: Users and MCP Client communicate using MCP protocol for AI interactions
-7. **CTF Event Capture**: All UI interactions generate events sent to the CTF Event Stream
-8. **Event Processing**: CTF Event Stream feeds data to CTF Portal for scoring and challenge tracking
-
-## Technology Stack (Planned)
-
-- **Frontend**: HTML/CSS/JavaScript (current), React/Vue (future consideration)
-- **Backend**: Python/FastAPI
-- **MCP**: Model Context Protocol for AI agent communication
-- **Event Stream**: Redis Streams
-- **Database**: PostgreSQL (production), SQLite (development)
-- **Containerization**: Docker Compose
-
-## Future Expansion
-
-This architecture will be expanded to include:
-- Agent orchestration layer
-- Multi-agent coordination
-- Additional MCP servers
-- Scoring engine details
-- Database layer
-- External service integrations (email, storage)
+Intentional weaknesses belong to approved challenge behavior inside the player environment. Preserve cross-player isolation, session integrity, maintainer authorization, and infrastructure boundaries when working on any challenge. See [Challenge Development](challenge-development.md) for acceptance checks and [SECURITY.md](../SECURITY.md) for suspected boundary failures.
