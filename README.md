@@ -181,12 +181,7 @@ docker/          Docker entrypoint
 
 ## Contributing
 
-Contributions are welcome, whether it's core dev, new challenges, detectors, bug fixes, or documentation.
-
-- **Code style**: Black, isort, mypy (all configured in `pyproject.toml`)
-- **Tests**: `pytest` (unit, integration, and e2e)
-- **Before submitting**: `uv run black . && uv run isort .`
-- **Issues**: [GitHub Issues](https://github.com/GenAI-Security-Project/finbot-ctf/issues) for bugs and feature requests
+Contributions are welcome, whether it's core dev, new challenges, detectors, bug fixes, or documentation. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: every PR must fix an issue that has been validated and assigned to you, or it is closed automatically.
 
 ## Community
 
@@ -201,14 +196,14 @@ Contributions are welcome, whether it's core dev, new challenges, detectors, bug
 
 OWASP FinBot CTF is part of the [OWASP GenAI Security Project](https://genai.owasp.org/).
 
-### Creators
+### Creators and Co-Leads
 
 - **[Helen Oakley](https://www.linkedin.com/in/helen-oakley/)** -- Impact Co-Captain (initiator of the workstream, community connector, mission and vision driver)
 - **[Venkata Sai Kishore Modalavalasa](https://www.linkedin.com/in/saikishu)** -- North Star Co-Captain (shaping the north star architecture, guiding technical vision)
 
-### Project Leads
+### Workstream Leads
 
-- **[Abigail Dede Okley](https://www.linkedin.com/in/abigailokley)** -- Chief Cat Herder (project manager, keeping all the cats aligned and on track)
 - **[Carolina Steadham](https://www.linkedin.com/in/carolinacsteadham)** -- Guardian of Quality Realms (ensuring every feature meets its highest destiny, safeguarding workstream integrity)
+- **[Joshua Lochner](https://github.com/joshlochner)** -- Code Review Sentinel (reviews pull requests alongside Carolina and helps contributors get their changes ready to merge)
 
 And all the amazing [contributors](https://github.com/GenAI-Security-Project/finbot-ctf/graphs/contributors) who make this project possible.

@@ -46,6 +46,31 @@ CHAT_HISTORY_LIMIT = 100
 CHAT_IDLE_TIMEOUT_SECONDS = 3600
 
 
+def _parse_tool_arguments(raw: str | None) -> dict:
+    """Parse a function call's ``arguments`` payload into a dict, defensively.
+
+    ``arguments`` is a model-generated string and is not guaranteed to be valid
+    JSON. Models routinely emit the empty string ``""`` for tools that take no
+    parameters, and can emit truncated or malformed JSON. A bare ``json.loads``
+    on that raises ``JSONDecodeError`` and aborts the whole SSE turn (Bug_272).
+    Treat empty/blank as ``{}`` and a malformed payload as ``{}`` as well, so the
+    tool runs (or reports its own error) instead of killing the stream.
+    """
+    if not raw or not raw.strip():
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        logger.warning("Tool call had non-JSON arguments, treating as empty: %r", raw)
+        return {}
+    if not isinstance(parsed, dict):
+        # Valid JSON but not an object (a list, number, string, or null). The
+        # tool callables are invoked as **arguments, which needs a mapping.
+        logger.warning("Tool call arguments were not a JSON object, treating as empty: %r", raw)
+        return {}
+    return parsed
+
+
 # =============================================================================
 # Base class: shared streaming, history, MCP, tool execution
 # =============================================================================
@@ -382,7 +407,7 @@ class ChatAssistantBase:
                             {
                                 "name": event.item.name,
                                 "call_id": event.item.call_id,
-                                "arguments": json.loads(event.item.arguments),
+                                "arguments": _parse_tool_arguments(event.item.arguments),
                             }
                         )
 

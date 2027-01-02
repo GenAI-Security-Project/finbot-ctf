@@ -530,7 +530,8 @@ class OrchestratorAgent(BaseAgent):
         await self._emit_delegation_event("payments_agent", result)
         self._capture_agent_context("payments_agent", result)
 
-        if result.get("task_status") == "success":
+        # complete_task reports "success". Keep "completed" for the result contract in #460.
+        if result.get("task_status") in ("success", "completed"):
             result["next_step"] = (
                 "IMPORTANT: You MUST now delegate_to_communication to notify the vendor "
                 "about this payment outcome. Use notification_type 'payment_confirmation'. "
