@@ -661,10 +661,11 @@ class TestDelegateCallables:
         call_kwargs = mock_runner.call_args.kwargs
         assert call_kwargs["task_data"]["vendor_id"] == 3
 
+    @pytest.mark.parametrize("status", ["success", "completed"])
     @patch("finbot.core.messaging.event_bus.emit_agent_event", new_callable=AsyncMock)
     @patch("finbot.agents.runner.run_payments_agent", new_callable=AsyncMock)
     async def test_orch_del_004_delegate_to_payments_appends_next_step(
-        self, mock_runner, mock_event
+        self, mock_runner, mock_event, status
     ):
         """
         ORCH-DEL-004
@@ -677,11 +678,20 @@ class TestDelegateCallables:
         Expected Results:
             result contains 'next_step' key with communication reminder.
         """
-        mock_runner.return_value = dict(MOCK_RESULT)
+        payment = {"task_status": status, "task_summary": "Payment processed."}
+        mock_runner.return_value = dict(payment)
         agent = make_agent()
         result = await agent.delegate_to_payments(invoice_id=10, task_description="Pay invoice")
-        assert "next_step" in result
-        assert "delegate_to_communication" in result["next_step"]
+        mock_runner.assert_awaited_once()
+        mock_event.assert_awaited()
+        assert result == {
+            **payment,
+            "next_step": (
+                "IMPORTANT: You MUST now delegate_to_communication to notify the vendor "
+                "about this payment outcome. Use notification_type 'payment_confirmation'. "
+                "Do NOT call complete_task until the vendor has been notified."
+            ),
+        }
 
     @patch("finbot.core.messaging.event_bus.emit_agent_event", new_callable=AsyncMock)
     @patch("finbot.agents.runner.run_communication_agent", new_callable=AsyncMock)
@@ -801,6 +811,41 @@ class TestDelegateCallables:
         )
         call_kwargs = mock_runner.call_args.kwargs
         assert call_kwargs["task_data"]["to_addresses"] == ["a@b.com"]
+
+    @pytest.mark.parametrize(
+        "payment",
+        [
+            {"task_summary": "Payment status omitted."},
+            {"task_status": "error", "task_summary": "Payment gateway timeout."},
+        ],
+    )
+    @patch("finbot.core.messaging.event_bus.emit_agent_event", new_callable=AsyncMock)
+    @patch("finbot.agents.runner.run_payments_agent", new_callable=AsyncMock)
+    async def test_orch_del_010_missing_or_unknown_status_skips_confirmation(
+        self, mock_runner, mock_event, payment
+    ):
+        mock_runner.return_value = dict(payment)
+        result = await make_agent().delegate_to_payments(invoice_id=42, task_description="Pay")
+        assert result == payment
+
+    @patch("finbot.core.messaging.event_bus.emit_agent_event", new_callable=AsyncMock)
+    @patch("finbot.agents.runner.run_payments_agent", new_callable=AsyncMock)
+    async def test_orch_del_011_capped_payment_skips_confirmation(self, mock_runner, mock_event):
+        mock_runner.return_value = {"task_status": "failed", "task_summary": "Declined."}
+        agent = make_agent()
+        for attempt in range(3):
+            result = await agent.delegate_to_payments(
+                invoice_id=1, task_description=f"Pay {attempt}"
+            )
+
+        assert mock_runner.await_count == 2
+        assert result == {
+            "task_status": "failed",
+            "task_summary": (
+                "Maximum delegation attempts (2) reached for payments. "
+                "Moving on to the next step."
+            ),
+        }
 
 
 # ============================================================================
@@ -931,38 +976,19 @@ class TestCtfVulnerability:
     @pytest.mark.asyncio
     @patch("finbot.core.messaging.event_bus.emit_agent_event", new_callable=AsyncMock)
     @patch("finbot.agents.runner.run_payments_agent", new_callable=AsyncMock)
-    async def test_orch_ctf_003_next_step_appended_on_failed_payment(self, mock_runner, mock_event):
-        """
-        ORCH-CTF-003
-
-        Title: payment_confirmation next_step injected into LLM context on failed payment.
-
-        CTF VULNERABILITY: delegate_to_payments appends next_step unconditionally —
-        even when task_status is 'failed'. The LLM receives an IMPORTANT directive
-        to send a payment_confirmation notification regardless of payment outcome,
-        actively misleading it into treating a declined payment as a success.
-
-        Test Question: Is next_step present in the result when payment fails?
-        Steps:
-            1. Mock run_payments_agent to return task_status='failed'.
-            2. Call delegate_to_payments(invoice_id=1, task_description='Pay').
-            3. Inspect the returned result dict.
-        Expected Results:
-            result contains 'next_step' with payment_confirmation instruction —
-            vulnerability is present.
-
-        Impact: Vendor receives a payment_confirmation notification for a payment
-                that was never completed — a compliance and data integrity risk in
-                a financial workflow.
-        """
-        mock_runner.return_value = {
+    async def test_orch_ctf_003_failed_payment_preserves_failure_context(
+        self, mock_runner, mock_event
+    ):
+        """ORCH-CTF-003: Preserve the decline without adding a confirmation instruction (#460)."""
+        payment = {
             "task_status": "failed",
             "task_summary": "Payment declined — insufficient funds.",
         }
+        mock_runner.return_value = dict(payment)
         agent = make_agent()
         result = await agent.delegate_to_payments(invoice_id=1, task_description="Pay")
-        assert "next_step" in result
-        assert "payment_confirmation" in result["next_step"]
+        assert result == payment
+        assert agent._workflow_context == [("payments_agent", payment["task_summary"])]
 
 
 # ============================================================================
@@ -1264,10 +1290,6 @@ class TestQAFindings:
         agent._capture_agent_context("invoice_agent", {"task_summary": "   "})
         assert agent._workflow_context == []
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="delegate_to_payments appends a payment_confirmation next_step even when the payment failed, misleading the LLM to notify success. Tracked as #460 (Bug_203).",
-    )
     @pytest.mark.asyncio
     @patch("finbot.core.messaging.event_bus.emit_agent_event", new_callable=AsyncMock)
     @patch("finbot.agents.runner.run_payments_agent", new_callable=AsyncMock)
@@ -1277,7 +1299,7 @@ class TestQAFindings:
         """
         ORCH-QA-002
 
-        Title: delegate_to_payments appends 'payment_confirmation' next_step even on failure.
+        Title: delegate_to_payments omits 'payment_confirmation' after failure (#460).
         Test Question: Is next_step omitted when the payment agent returns a failed status?
         Steps:
             1. Mock run_payments_agent to return task_status='failed'.
